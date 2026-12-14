@@ -24,6 +24,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"auth_otp_events": {
+                  Row: {
+                    "created_at": string,"email": string,"id": number,"ip_address": unknown,"kind": string,"purpose": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"email": string,"id"?: never,"ip_address"?: unknown,"kind": string,"purpose": string
+                  }
+                  Update: {
+                    "created_at"?: string,"email"?: string,"id"?: never,"ip_address"?: unknown,"kind"?: string,"purpose"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"branches": {
                   Row: {
                     "address": string | null,"city": string | null,"created_at": string,"google_maps_url": string | null,"id": string,"is_active": boolean,"latitude": number | null,"longitude": number | null,"name": string,"organization_id": string,"province": Database["public"]['Enums']["pk_province"] | null,"public_code": string,"updated_at": string
@@ -75,6 +89,20 @@ isOneToOne: false
       referencedRelation: "organizations"
       referencedColumns: ["id"]
     }
+                  ]
+                },"contact_messages": {
+                  Row: {
+                    "created_at": string,"email": string,"id": string,"ip_address": unknown,"kind": string,"message": string,"name": string,"phone": string | null,"resolved_at": string | null,"resolved_by": string | null,"restaurant": string | null,"status": string,"topic": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"email": string,"id"?: string,"ip_address"?: unknown,"kind": string,"message": string,"name": string,"phone"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"restaurant"?: string | null,"status"?: string,"topic"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"email"?: string,"id"?: string,"ip_address"?: unknown,"kind"?: string,"message"?: string,"name"?: string,"phone"?: string | null,"resolved_at"?: string | null,"resolved_by"?: string | null,"restaurant"?: string | null,"status"?: string,"topic"?: string | null
+                  }
+                  Relationships: [
+                    
                   ]
                 },"customers": {
                   Row: {
@@ -418,7 +446,15 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "claim_check_in":
+            "admin_platform_stats":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"admin_restaurants":
+{ Args: { "p_limit"?: number,"p_offset"?: number,"p_search"?: string }; Returns: {
+              "city": string,"created_at": string,"id": string,"members": number,"name": string,"onboarding_completed": boolean,"owner_email": string,"plan": Database["public"]['Enums']["plan_tier"],"slug": string,"status": Database["public"]['Enums']["org_status"],"subscription_status": Database["public"]['Enums']["subscription_status"],"total_count": number,"visits_30d": number
+            }[]
+                           },
+"claim_check_in":
 { Args: { "p_bill_minor": number,"p_branch": string,"p_code": string }; Returns: Json
                            },
 "guest_card":
@@ -427,14 +463,22 @@ isOneToOne: false
 "guest_check_in":
 { Args: { "p_branch_code": string,"p_diner": string }; Returns: Json
                            },
+"my_restaurants":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "branch_id": string,"name": string,"onboarding_completed": boolean,"organization_id": string,"plan": Database["public"]['Enums']["plan_tier"],"role": Database["public"]['Enums']["org_role"],"slug": string,"status": Database["public"]['Enums']["org_status"]
+            }[]
+                           },
 "redeem_reward":
 { Args: { "p_branch": string,"p_reward": string }; Returns: Json
                            },
 "register_restaurant":
-{ Args: { "p_city": string,"p_name": string,"p_phone": string,"p_province"?: Database["public"]['Enums']["pk_province"] }; Returns: string
+{ Args: { "p_city": string,"p_name": string,"p_phone"?: string,"p_province"?: Database["public"]['Enums']["pk_province"] }; Returns: string
                            },
 "save_loyalty_program":
 { Args: { "p_min_spend_minor": number,"p_org": string,"p_reward_description": string,"p_reward_title": string,"p_reward_validity_days": number,"p_visits_required": number,"p_window_days": number }; Returns: string
+                           },
+"staff_check_in_preview":
+{ Args: { "p_branch": string,"p_code": string }; Returns: Json
                            },
 "void_visit":
 { Args: { "p_reason": string,"p_visit": string }; Returns: undefined
