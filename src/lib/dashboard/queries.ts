@@ -1,0 +1,76 @@
+import "server-only";
+import { createLogger } from "@/lib/logger";
+import { createClient } from "@/lib/supabase/server";
+
+const log = createLogger("dashboard.queries");
+
+const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+
+export interface OverviewStats {
+  members: number;
+  newMembers7d: number;
+  returningMembers: number;
+  visits7d: number;
+  stamped7d: number;
+  rewardsUnlocked30d: number;
+  rewardsRedeemed30d: number;
+  atRisk: number;
+  recentVisits: {
+    id: string;
+    created_at: string;
+    bill_amount_minor: number;
+    result: "counted" | "below_minimum_spend" | "daily_limit_reached";
+    reward_id: string | null;
+    customer: { phone_e164: string; display_name: string | null } | null;
+  }[];
+}
+
+/** All overview numbers in parallel; each is an indexed count scoped by organization_id. */
+export async function getOverview(orgId: string): Promise<OverviewStats> {
+  const supabase = await createClient();
+  const count = { count: "exact", head: true } as const;
+  const done = log.time("overview", { orgId });
+
+  const [members, newMembers, returning, visits, stamped, unlocked, redeemed, atRisk, recent] = await Promise.all([
+    supabase.from("customers").select("id", count).eq("organization_id", orgId),
+    supabase.from("customers").select("id", count).eq("organization_id", orgId).gte("created_at", daysAgo(7)),
+    supabase.from("customers").select("id", count).eq("organization_id", orgId).gte("counted_visits", 2),
+    supabase.from("visits").select("id", count).eq("organization_id", orgId).is("voided_at", null).gte("created_at", daysAgo(7)),
+    supabase
+      .from("visits")
+      .select("id", count)
+      .eq("organization_id", orgId)
+      .eq("result", "counted")
+      .is("voided_at", null)
+      .gte("created_at", daysAgo(7)),
+    supabase.from("rewards").select("id", count).eq("organization_id", orgId).gte("unlocked_at", daysAgo(30)),
+    supabase.from("rewards").select("id", count).eq("organization_id", orgId).eq("status", "redeemed").gte("redeemed_at", daysAgo(30)),
+    supabase.from("customers").select("id", count).eq("organization_id", orgId).lt("last_visit_at", daysAgo(30)),
+    supabase
+      .from("visits")
+      .select("id, created_at, bill_amount_minor, result, reward_id, customer:customers(phone_e164, display_name)")
+      .eq("organization_id", orgId)
+      .is("voided_at", null)
+      .order("created_at", { ascending: false })
+      .limit(8),
+  ]);
+
+  const firstError = [members, newMembers, returning, visits, stamped, unlocked, redeemed, atRisk, recent].find((r) => r.error)?.error;
+  if (firstError) {
+    log.error("overview query failed", { orgId, error: firstError });
+    throw firstError;
+  }
+  done();
+
+  return {
+    members: members.count ?? 0,
+    newMembers7d: newMembers.count ?? 0,
+    returningMembers: returning.count ?? 0,
+    visits7d: visits.count ?? 0,
+    stamped7d: stamped.count ?? 0,
+    rewardsUnlocked30d: unlocked.count ?? 0,
+    rewardsRedeemed30d: redeemed.count ?? 0,
+    atRisk: atRisk.count ?? 0,
+    recentVisits: (recent.data ?? []) as OverviewStats["recentVisits"],
+  };
+}

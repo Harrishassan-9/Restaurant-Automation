@@ -47,6 +47,9 @@ begin
   assert (select role from public.organization_members where organization_id = v_org) = 'owner', 'owner membership';
   assert (select plan from public.subscriptions where organization_id = v_org) = 'starter', 'starter plan';
 
+  -- Paid-only pricing: activate Pro so guests can join (Stripe webhook does this in the app).
+  update public.subscriptions set plan = 'pro', status = 'active' where organization_id = v_org;
+
   select * into v_branch from public.branches where organization_id = v_org;
   perform set_config('test.org', v_org::text, true);
   perform set_config('test.branch', v_branch.id::text, true);
@@ -156,11 +159,11 @@ begin
 end $$;
 reset role;
 
--- 7. Starter member cap -------------------------------------------------------
+-- 7. Unsubscribed restaurant: guests cannot join, attempt is logged ------------
 do $$
 declare r jsonb;
 begin
-  update public.plans set max_loyalty_members = 1 where tier = 'starter';
+  update public.subscriptions set plan = 'starter' where organization_id = current_setting('test.org')::uuid;
   r := public.guest_check_in(current_setting('test.branch_code'), '00000000-0000-4000-9000-000000000002');
   assert r ->> 'error' = 'member_limit_reached', 'second member must hit the cap';
   assert (select count(*) from public.customers
@@ -168,5 +171,5 @@ begin
   assert (select count(*) from public.audit_logs
           where organization_id = current_setting('test.org')::uuid
             and action = 'customer.blocked_by_plan_limit') = 1, 'blocked join is logged for the paywall';
-  raise notice '7. plan cap ok (blocked join logged)';
+  raise notice '7. unsubscribed restaurant blocks joins (logged for paywall)';
 end $$;

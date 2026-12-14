@@ -1,9 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  // Hide the floating "N" dev-tools badge (dev only; never shipped to production).
+  devIndicators: false,
   turbopack: {
     rules: {
       "*.css": {

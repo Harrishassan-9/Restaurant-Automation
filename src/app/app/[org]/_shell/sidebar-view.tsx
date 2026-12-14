@@ -1,0 +1,299 @@
+"use client";
+
+import {
+  Check,
+  ChevronsUpDown,
+  CreditCard,
+  Gift,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  QrCode,
+  Settings,
+  Sparkles,
+  Stamp,
+  Users,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { signOut } from "@/app/(auth)/actions";
+import { LogoMark } from "@/components/brand/logo";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Badge } from "@/components/ui/misc";
+import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
+import type { PlanUsage } from "@/lib/billing/usage";
+import { SIDEBAR_COOKIE } from "@/lib/ui-prefs";
+import { cn, initials } from "@/lib/utils";
+
+interface NavItem {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  show: boolean;
+}
+
+export interface SidebarViewProps {
+  slug: string;
+  restaurant: { name: string; role: string; plan: string };
+  restaurants: { slug: string; name: string; role: string }[];
+  user: { email: string };
+  usage: PlanUsage;
+  can: { manageProgram: boolean; manageBilling: boolean; manageTeam: boolean; voidVisits: boolean };
+  initialCollapsed: boolean;
+}
+
+export function SidebarView({ slug, restaurant, restaurants, user, usage, can, initialCollapsed }: SidebarViewProps) {
+  const pathname = usePathname();
+  const base = `/app/${slug}`;
+  const [collapsed, setCollapsed] = useState(initialCollapsed);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  // Remember the last opened restaurant for /app.
+  useEffect(() => {
+    document.cookie = `last_restaurant=${slug}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
+  }, [slug]);
+
+  const toggleCollapsed = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    document.cookie = `${SIDEBAR_COOKIE}=${next ? "1" : "0"}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
+  };
+
+  // Keyboard shortcut: Ctrl/Cmd + B toggles the sidebar (desktop).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        setCollapsed((c) => {
+          document.cookie = `${SIDEBAR_COOKIE}=${c ? "0" : "1"}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
+          return !c;
+        });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const items: NavItem[] = [
+    { href: base, label: "Overview", icon: LayoutDashboard, show: true },
+    { href: `${base}/stamp`, label: "Stamp a visit", icon: Stamp, show: true },
+    { href: `${base}/customers`, label: "Customers", icon: Users, show: true },
+    { href: `${base}/setup`, label: "Loyalty card", icon: Gift, show: can.manageProgram },
+    { href: `${base}/qr`, label: "QR poster", icon: QrCode, show: true },
+    { href: `${base}/billing`, label: "Plan & billing", icon: CreditCard, show: can.manageBilling },
+    { href: `${base}/settings`, label: "Account & settings", icon: Settings, show: true },
+  ];
+  const visible = items.filter((i) => i.show);
+  const isActive = (href: string) => (href === base ? pathname === base : pathname.startsWith(href));
+  const isLive = usage.plan === "pro";
+
+  /* ---------------------------------------------------------------- pieces */
+
+  const switcher = (compact: boolean) => (
+    <DropdownMenu>
+      <Tooltip content={restaurant.name} disabled={!compact}>
+        <DropdownMenuTrigger
+          className={cn(
+            "group flex w-full items-center gap-3 rounded-lg p-2 text-left outline-none transition-colors hover:bg-surface-2 data-[state=open]:bg-surface-2",
+            compact && "justify-center",
+          )}
+        >
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-brand-soft text-[13px] font-semibold text-brand">
+            {initials(restaurant.name)}
+          </span>
+          {!compact && (
+            <>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-semibold">{restaurant.name}</span>
+                <span className="block text-xs capitalize text-muted">{restaurant.role}</span>
+              </span>
+              <ChevronsUpDown className="size-4 text-subtle" />
+            </>
+          )}
+        </DropdownMenuTrigger>
+      </Tooltip>
+      <DropdownMenuContent align="start" side={compact ? "right" : "bottom"} className="w-64">
+        <DropdownMenuLabel>Your restaurants</DropdownMenuLabel>
+        {restaurants.map((r) => (
+          <DropdownMenuItem key={r.slug} asChild>
+            <Link href={`/app/${r.slug}`}>
+              <span className="flex size-6 items-center justify-center rounded-sm bg-surface-2 text-[11px] font-semibold text-muted">{initials(r.name)}</span>
+              <span className="flex-1 truncate">{r.name}</span>
+              {r.slug === slug && <Check className="!text-brand" />}
+            </Link>
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem disabled>
+          <Plus /> Add another restaurant
+          <Badge className="ml-auto">Soon</Badge>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
+  const nav = (compact: boolean, onNavigate?: () => void) => (
+    <nav className="grid gap-0.5">
+      {visible.map(({ href, label, icon: Icon }) => {
+        const active = isActive(href);
+        return (
+          <Tooltip key={href} content={label} disabled={!compact}>
+            <Link
+              href={href}
+              onClick={onNavigate}
+              aria-current={active ? "page" : undefined}
+              aria-label={compact ? label : undefined}
+              className={cn(
+                "group relative flex h-9 items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors duration-150",
+                compact && "justify-center px-0",
+                active ? "bg-surface-2 text-ink" : "text-muted hover:bg-surface-2/60 hover:text-ink",
+              )}
+            >
+              {active && <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand" />}
+              <Icon className={cn("size-[18px] shrink-0", active ? "text-brand" : "text-subtle group-hover:text-muted")} />
+              {!compact && <span className="truncate">{label}</span>}
+            </Link>
+          </Tooltip>
+        );
+      })}
+    </nav>
+  );
+
+  const planCard = (compact: boolean) =>
+    compact ? (
+      <Tooltip content={isLive ? `Live · ${usage.members} members` : "Not live yet. Go live"}>
+        <Link
+          href={can.manageBilling ? `${base}/billing` : base}
+          className={cn("mx-auto flex size-9 items-center justify-center rounded-md transition-colors", isLive ? "hover:bg-surface-2" : "bg-warning-soft hover:brightness-95")}
+        >
+          {isLive ? <span className="size-2 rounded-full bg-success" /> : <Sparkles className="size-4 text-warning" />}
+        </Link>
+      </Tooltip>
+    ) : !isLive ? (
+      <div className="rounded-lg border border-warning/30 bg-warning-soft/60 p-3.5">
+        <p className="flex items-center gap-1.5 text-xs font-semibold text-warning">
+          <span className="size-1.5 rounded-full bg-warning" /> Not live yet
+        </p>
+        <p className="mt-1.5 text-xs leading-relaxed text-muted">
+          {usage.blockedJoins > 0 ? `${usage.blockedJoins} guests tried to join this month.` : "Guests can't join your card until you go live."}
+        </p>
+        {can.manageBilling && (
+          <Button asChild size="sm" className="mt-3 w-full">
+            <Link href={`${base}/billing`}>
+              <Sparkles className="size-3.5" /> Go live
+            </Link>
+          </Button>
+        )}
+      </div>
+    ) : (
+      <div className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-3 py-2.5 text-xs">
+        <span className="size-1.5 rounded-full bg-success" />
+        <span className="font-medium">Live</span>
+        <span className="ml-auto tabular-nums text-muted">{usage.members} members</span>
+      </div>
+    );
+
+  const account = (compact: boolean) => (
+    <DropdownMenu>
+      <Tooltip content={user.email} disabled={!compact}>
+        <DropdownMenuTrigger
+          className={cn(
+            "flex w-full items-center gap-2.5 rounded-md p-2 text-left text-sm outline-none transition-colors hover:bg-surface-2 data-[state=open]:bg-surface-2",
+            compact && "justify-center",
+          )}
+        >
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-brand text-[11px] font-semibold uppercase text-brand-ink">
+            {user.email.slice(0, 1)}
+          </span>
+          {!compact && <span className="min-w-0 flex-1 truncate text-muted">{user.email}</span>}
+        </DropdownMenuTrigger>
+      </Tooltip>
+      <DropdownMenuContent align="start" side={compact ? "right" : "top"} className="w-60">
+        <DropdownMenuLabel className="truncate">{user.email}</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link href={`${base}/settings`}>
+            <Settings /> Account & settings
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void signOut()}>
+          <LogOut /> Sign out
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
+  /* ---------------------------------------------------------------- layout */
+
+  return (
+    <TooltipProvider>
+      {/* Mobile header + drawer */}
+      <div className="sticky top-0 z-40 lg:hidden print:hidden">
+        <header className="flex h-14 items-center gap-3 border-b border-line bg-surface/90 px-3 backdrop-blur">
+          <Button variant="ghost" size="icon" aria-label={mobileOpen ? "Close menu" : "Open menu"} aria-expanded={mobileOpen} onClick={() => setMobileOpen((o) => !o)}>
+            {mobileOpen ? <X className="size-5" /> : <Menu className="size-5" />}
+          </Button>
+          <LogoMark className="size-6" />
+          <div className="min-w-0 flex-1">{switcher(false)}</div>
+        </header>
+        {mobileOpen && (
+          <div className="absolute inset-x-0 top-14 max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-b border-line bg-surface p-3 shadow-pop animate-[fade-up_0.18s_var(--ease-out-soft)]">
+            {nav(false, () => setMobileOpen(false))}
+            <div className="mt-3 grid gap-2 border-t border-line pt-3">
+              {planCard(false)}
+              {account(false)}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Desktop sidebar */}
+      <aside
+        data-collapsed={collapsed}
+        className={cn(
+          "sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:flex print:hidden",
+          collapsed ? "w-[72px]" : "w-64",
+        )}
+      >
+        <div className={cn("flex items-center border-b border-line p-2", collapsed && "flex-col gap-1")}>
+          <div className={cn("min-w-0", collapsed ? "w-full" : "flex-1")}>{switcher(collapsed)}</div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto overflow-x-hidden p-3">{nav(collapsed)}</div>
+
+        <div className="grid gap-2 border-t border-line p-3">
+          {planCard(collapsed)}
+          {account(collapsed)}
+          <Tooltip content={collapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}>
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              className={cn(
+                "flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm text-subtle transition-colors hover:bg-surface-2 hover:text-ink",
+                collapsed && "justify-center px-0",
+              )}
+            >
+              {collapsed ? <PanelLeftOpen className="size-[18px]" /> : <PanelLeftClose className="size-[18px]" />}
+              {!collapsed && <span>Collapse</span>}
+            </button>
+          </Tooltip>
+        </div>
+      </aside>
+    </TooltipProvider>
+  );
+}
