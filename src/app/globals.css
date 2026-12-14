@@ -1,0 +1,206 @@
+@import "tailwindcss";
+
+/* =============================================================================
+   Design tokens
+   Components use semantic names (bg-surface, text-muted, border-line, bg-brand)
+   — never raw hex — so light/dark and per-restaurant branding stay consistent.
+   ============================================================================= */
+
+:root {
+  --canvas: #faf9f6;
+  --surface: #ffffff;
+  --surface-2: #f4f2ed;
+  --ink: #17140f;
+  --muted: #6b655c;
+  --subtle: #9a948a;
+  --line: #e9e5dd;
+  --line-strong: #d8d2c6;
+
+  --brand: #e8590c;
+  --brand-hover: #d24f08;
+  --brand-soft: #fff1e8;
+  --brand-ink: #ffffff;
+
+  --success: #15803d;
+  --success-soft: #e9f7ee;
+  --warning: #b45309;
+  --warning-soft: #fdf3e2;
+  --danger: #dc2626;
+  --danger-soft: #fdecec;
+
+  --ring: color-mix(in oklab, var(--brand) 45%, transparent);
+  --shadow-color: 30 20% 20%;
+
+  --scrollbar-thumb: #d6d0c4;
+  --scrollbar-thumb-hover: #bdb6a8;
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --canvas: #0f0e0c;
+    --surface: #181614;
+    --surface-2: #211f1c;
+    --ink: #f4f1ec;
+    --muted: #a8a197;
+    --subtle: #7a746b;
+    --line: #2a2723;
+    --line-strong: #3a3631;
+
+    --brand: #ff7a2f;
+    --brand-hover: #ff8c4a;
+    --brand-soft: #2b1a10;
+    --brand-ink: #1a0f08;
+
+    --success: #4ade80;
+    --success-soft: #11251a;
+    --warning: #fbbf24;
+    --warning-soft: #2a2010;
+    --danger: #f87171;
+    --danger-soft: #2d1414;
+
+    --shadow-color: 0 0% 0%;
+    --scrollbar-thumb: #34302b;
+    --scrollbar-thumb-hover: #48433c;
+
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --canvas: #0f0e0c;
+  --surface: #181614;
+  --surface-2: #211f1c;
+  --ink: #f4f1ec;
+  --muted: #a8a197;
+  --subtle: #7a746b;
+  --line: #2a2723;
+  --line-strong: #3a3631;
+  --brand: #ff7a2f;
+  --brand-hover: #ff8c4a;
+  --brand-soft: #2b1a10;
+  --brand-ink: #1a0f08;
+  --success: #4ade80;
+  --success-soft: #11251a;
+  --warning: #fbbf24;
+  --warning-soft: #2a2010;
+  --danger: #f87171;
+  --danger-soft: #2d1414;
+  --shadow-color: 0 0% 0%;
+  --scrollbar-thumb: #34302b;
+  --scrollbar-thumb-hover: #48433c;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-ink: var(--brand-ink);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+
+  --shadow-card: 0 1px 2px hsl(var(--shadow-color) / 0.06), 0 4px 16px -4px hsl(var(--shadow-color) / 0.08);
+  --shadow-pop: 0 8px 30px -6px hsl(var(--shadow-color) / 0.22), 0 2px 6px hsl(var(--shadow-color) / 0.08);
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-fade-up: fade-up 0.5s var(--ease-out-soft) both;
+
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+/* =============================================================================
+   Base
+   ============================================================================= */
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    text-rendering: optimizeLegibility;
+    scrollbar-gutter: stable;
+  }
+
+  body {
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01", "cv11";
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--brand) 25%, transparent);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type="number"] {
+    -moz-appearance: textfield;
+  }
+}
+
+/* Themed scrollbars (Firefox + Chromium/WebKit) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  background-clip: content-box;
+  border: 3px solid transparent;
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
