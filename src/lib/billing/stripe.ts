@@ -77,3 +77,59 @@ export async function syncSubscription(sub: Stripe.Subscription, source: string)
   });
   log.info("subscription synced", { organizationId, subscriptionId: sub.id, plan, status, source });
 }
+
+/**
+ * Mirrors a Stripe invoice into public.invoices (revenue analytics, invoice
+ * PDFs on the billing page). Idempotent upsert by Stripe id.
+ */
+export async function syncInvoice(invoice: Stripe.Invoice, organizationId: string, source: string) {
+  if (!invoice.id) return;
+  const ts = (s: number | null | undefined) => (s ? new Date(s * 1000).toISOString() : null);
+  const { error } = await createAdminClient()
+    .from("invoices")
+    .upsert({
+      id: invoice.id,
+      organization_id: organizationId,
+      number: invoice.number,
+      status: invoice.status ?? "open",
+      amount_due_minor: invoice.amount_due,
+      amount_paid_minor: invoice.amount_paid,
+      currency: invoice.currency.toUpperCase(),
+      period_start: ts(invoice.lines.data[0]?.period.start ?? invoice.period_start),
+      period_end: ts(invoice.lines.data[0]?.period.end ?? invoice.period_end),
+      paid_at: ts(invoice.status_transitions?.paid_at),
+      hosted_invoice_url: invoice.hosted_invoice_url ?? null,
+      invoice_pdf: invoice.invoice_pdf ?? null,
+    });
+  if (error) {
+    log.error("could not sync invoice", { organizationId, invoiceId: invoice.id, error, source });
+    throw error;
+  }
+  log.info("invoice synced", { organizationId, invoiceId: invoice.id, status: invoice.status, source });
+}
+
+/** Pulls every invoice of a customer from Stripe (billing page, admin backfill). */
+export async function syncCustomerInvoices(customerId: string, organizationId: string, source: string) {
+  const done = log.time("invoices.list", { organizationId, source });
+  const list = await stripe().invoices.list({ customer: customerId, limit: 24 });
+  for (const inv of list.data) await syncInvoice(inv, organizationId, source);
+  done({ count: list.data.length });
+}
+
+/**
+ * Returning from Checkout: confirm the session directly so the upgrade shows
+ * instantly even if the webhook is delayed (or unreachable in local dev).
+ * Only trusts sessions created for this organization.
+ */
+export async function confirmCheckoutSession(sessionId: string, organizationId: string, source: string) {
+  if (!sessionId.startsWith("cs_")) return;
+  try {
+    const session = await stripe().checkout.sessions.retrieve(sessionId, { expand: ["subscription"] });
+    if (session.client_reference_id !== organizationId || !session.subscription || typeof session.subscription === "string") return;
+    await syncSubscription(session.subscription, source);
+    const customer = typeof session.customer === "string" ? session.customer : session.customer?.id;
+    if (customer) await syncCustomerInvoices(customer, organizationId, source);
+  } catch (err) {
+    log.error("could not confirm checkout session", { sessionId, organizationId, error: err, source });
+  }
+}

@@ -1,4 +1,4 @@
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, CircleCheck } from "lucide-react";
 import { Label } from "radix-ui";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -8,13 +8,15 @@ export interface FieldProps {
   htmlFor: string;
   hint?: ReactNode;
   error?: string;
+  /** Live confirmation once the value is valid (e.g. "Looks good"). Errors win. */
+  success?: ReactNode;
   optional?: boolean;
   className?: string;
   children: ReactNode;
 }
 
 /** Label + control + hint/error, with ids wired for screen readers. */
-export function Field({ label, htmlFor, hint, error, optional, className, children }: FieldProps) {
+export function Field({ label, htmlFor, hint, error, success, optional, className, children }: FieldProps) {
   return (
     <div className={cn("grid gap-1.5", className)}>
       <Label.Root htmlFor={htmlFor} className="flex items-baseline justify-between text-[13px] font-medium text-ink">
@@ -26,6 +28,11 @@ export function Field({ label, htmlFor, hint, error, optional, className, childr
         <p id={`${htmlFor}-error`} role="alert" className="flex items-center gap-1.5 text-[13px] text-danger animate-fade-up">
           <CircleAlert className="size-3.5 shrink-0" />
           {error}
+        </p>
+      ) : success ? (
+        <p id={`${htmlFor}-hint`} className="flex items-center gap-1.5 text-[13px] text-success animate-fade-up">
+          <CircleCheck className="size-3.5 shrink-0" />
+          {success}
         </p>
       ) : hint ? (
         <p id={`${htmlFor}-hint`} className="text-[13px] text-muted">

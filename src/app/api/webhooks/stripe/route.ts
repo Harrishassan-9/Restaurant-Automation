@@ -1,5 +1,5 @@
 import type Stripe from "stripe";
-import { stripe, syncSubscription } from "@/lib/billing/stripe";
+import { stripe, syncInvoice, syncSubscription } from "@/lib/billing/stripe";
 import { serverEnv } from "@/lib/env.server";
 import { createLogger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -74,7 +74,9 @@ async function handle(event: Stripe.Event, l: ReturnType<typeof log.child>) {
       const subRef = event.data.object.parent?.subscription_details?.subscription;
       if (!subRef) return;
       const subId = typeof subRef === "string" ? subRef : subRef.id;
-      await syncSubscription(await stripe().subscriptions.retrieve(subId), `webhook.${event.type}`);
+      const sub = await stripe().subscriptions.retrieve(subId);
+      await syncSubscription(sub, `webhook.${event.type}`);
+      if (sub.metadata.organization_id) await syncInvoice(event.data.object, sub.metadata.organization_id, `webhook.${event.type}`);
       if (event.type === "invoice.payment_failed") l.warn("payment failed", { subscriptionId: subId });
       return;
     }

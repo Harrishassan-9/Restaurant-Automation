@@ -1,4 +1,5 @@
 import "server-only";
+import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { createLogger } from "@/lib/logger";
@@ -12,6 +13,15 @@ export const LAST_RESTAURANT_COOKIE = "last_restaurant";
 
 export type Restaurant = Database["public"]["Functions"]["my_restaurants"]["Returns"][number];
 export type Role = Database["public"]["Enums"]["org_role"];
+
+/** Cookie (per restaurant) holding the branch an all-branch user is working at. */
+export const activeBranchCookie = (organizationId: string) => `branch_${organizationId.slice(0, 8)}`;
+
+export interface BranchSummary {
+  id: string;
+  name: string;
+  public_code: string;
+}
 
 export interface SessionUser {
   id: string;
@@ -48,9 +58,13 @@ export const getMyRestaurants = cache(async (): Promise<Restaurant[]> => {
 export interface RestaurantContext {
   user: SessionUser;
   restaurant: Restaurant;
-  /** Branch the user works at (scoped staff) or the first branch (all-branch roles). */
-  branch: { id: string; name: string; public_code: string };
+  /** Branch the user works at: their own (scoped roles), else the one picked in the switcher. */
+  branch: BranchSummary;
+  /** Active branches this user can work at (one for scoped roles). */
+  branches: BranchSummary[];
   can: {
+    manageBranches: boolean;
+    exportCustomers: boolean;
     manageProgram: boolean;
     manageBilling: boolean;
     manageTeam: boolean;
@@ -77,14 +91,15 @@ export const requireRestaurant = cache(async (slug: string): Promise<RestaurantC
     .select("id, name, public_code")
     .eq("organization_id", restaurant.organization_id)
     .eq("is_active", true)
-    .order("created_at")
-    .limit(1);
+    .order("created_at");
   if (restaurant.branch_id) query = query.eq("id", restaurant.branch_id);
-  const { data: branch, error } = await query.maybeSingle();
-  if (error || !branch) {
+  const [{ data: branches, error }, cookieStore] = await Promise.all([query, cookies()]);
+  if (error || !branches?.length) {
     log.error("no active branch for restaurant", { slug, error });
     throw error ?? new Error("Restaurant has no active branch");
   }
+  const picked = cookieStore.get(activeBranchCookie(restaurant.organization_id))?.value;
+  const branch = branches.find((b) => b.id === picked) ?? branches[0]!;
 
   const isOwner = restaurant.role === "owner";
   const isManager = restaurant.role === "manager";
@@ -92,7 +107,10 @@ export const requireRestaurant = cache(async (slug: string): Promise<RestaurantC
     user,
     restaurant,
     branch,
+    branches,
     can: {
+      manageBranches: isOwner,
+      exportCustomers: isOwner || isManager,
       manageProgram: isOwner,
       manageBilling: isOwner,
       manageTeam: isOwner || isManager,

@@ -14,6 +14,7 @@ import {
 import { createLogger } from "@/lib/logger";
 import { getClientIp, getRequestId } from "@/lib/request";
 import { createClient } from "@/lib/supabase/server";
+import { getInvitationByToken, hashInviteToken } from "@/lib/team/invitations";
 import { safeNextPath } from "@/lib/utils";
 import {
   emailSchema,
@@ -131,14 +132,15 @@ export async function completeRegistration(input: RegisterInput & { code: string
     return rateLimitOr(err, "Something went wrong. Please try again.");
   }
 
-  redirect(`/app/${slug}/setup`);
+  // First run: paywall, then welcome and the guided setup.
+  redirect(`/start/${slug}`);
 }
 
 // -----------------------------------------------------------------------------
 // Sign in to your restaurant
 // -----------------------------------------------------------------------------
 
-export async function startSignIn(input: { email: string }): Promise<ActionResult<CodeSent>> {
+export async function startSignIn(input: { email: string; next?: string }): Promise<ActionResult<CodeSent>> {
   const log = await requestLogger("signin.start");
   const parsed = z.object({ email: emailSchema }).safeParse(input);
   if (!parsed.success) return fail("Enter a valid email address.", { fieldErrors: fieldErrorsFrom(parsed.error) });
@@ -150,7 +152,7 @@ export async function startSignIn(input: { email: string }): Promise<ActionResul
       log.info("sign-in for unknown email", { email });
       return fail("No restaurant is registered with this email.", { code: "not_registered" });
     }
-    const sent = await sendEmailCode({ email, purpose: "login", ip: await getClientIp(), logger: log });
+    const sent = await sendEmailCode({ email, purpose: "login", ip: await getClientIp(), next: safeNextPath(input.next), logger: log });
     return ok({ email, ...sent });
   } catch (err) {
     log.error("could not start sign-in", { email, error: err });
@@ -196,7 +198,89 @@ export async function createRestaurantForCurrentUser(input: { restaurantName: st
   }
   const { data: org } = await supabase.from("organizations").select("slug").eq("id", orgId).single();
   log.info("restaurant created", { orgId, slug: org?.slug });
-  redirect(org ? `/app/${org.slug}/setup` : "/app");
+  redirect(org ? `/start/${org.slug}` : "/app");
+}
+
+// -----------------------------------------------------------------------------
+// Join a restaurant from an invitation link
+// -----------------------------------------------------------------------------
+
+/** Accepts as the signed-in user and opens the restaurant. Returns only on failure. */
+async function acceptAndOpen(supabase: Awaited<ReturnType<typeof createClient>>, token: string, log: Awaited<ReturnType<typeof requestLogger>>) {
+  const { data: slug, error } = await supabase.rpc("accept_invitation", { p_token_hash: hashInviteToken(token) });
+  if (error) {
+    log.warn("accept_invitation rejected", { error });
+    if (error.hint === "invite_wrong_email") return fail("This invitation was sent to a different email address.");
+    if (error.hint === "invite_expired") return fail("This invitation has expired. Ask for a new one.");
+    return fail("This invitation is no longer valid.");
+  }
+  log.info("invitation accepted", { slug });
+  redirect(`/app/${slug}`);
+}
+
+export async function startInviteSignIn(input: { token: string }): Promise<ActionResult<CodeSent>> {
+  const log = await requestLogger("invite.start");
+  try {
+    const invitation = await getInvitationByToken(input.token);
+    if (!invitation || invitation.state !== "open") return fail("This invitation is no longer valid.");
+    // The code always goes to the invited address, never one typed in the browser.
+    const sent = await sendEmailCode({
+      email: invitation.email,
+      purpose: "login",
+      ip: await getClientIp(),
+      next: `/invite/${encodeURIComponent(input.token)}`,
+      logger: log,
+    });
+    return ok({ email: invitation.email, ...sent });
+  } catch (err) {
+    log.error("could not start invite sign-in", { error: err });
+    return rateLimitOr(err, "We couldn't send your code. Please try again.");
+  }
+}
+
+export async function completeInviteSignIn(input: { token: string; code: string; fullName: string }): Promise<ActionResult<never>> {
+  const log = await requestLogger("invite.complete");
+  const parsed = z
+    .object({ code: otpCodeSchema, fullName: z.string().trim().min(2, "Enter your full name").max(120) })
+    .safeParse(input);
+  if (!parsed.success) return fail("Please check the highlighted fields.", { fieldErrors: fieldErrorsFrom(parsed.error) });
+
+  try {
+    const invitation = await getInvitationByToken(input.token);
+    if (!invitation || invitation.state !== "open") return fail("This invitation is no longer valid.");
+    const verified = await verifyCode(invitation.email, parsed.data.code, "login");
+    if (!verified) return fail("That code is incorrect or has expired.", { code: "invalid_code" });
+
+    const { error: profileError } = await verified.supabase
+      .from("profiles")
+      .update({ full_name: parsed.data.fullName })
+      .eq("id", verified.user.id);
+    if (profileError) log.warn("profile update failed", { userId: verified.user.id, error: profileError });
+
+    return await acceptAndOpen(verified.supabase, input.token, log);
+  } catch (err) {
+    unstable_rethrow(err);
+    log.error("invite sign-in failed", { error: err });
+    return rateLimitOr(err, "Something went wrong. Please try again.");
+  }
+}
+
+export async function acceptInvitationAsCurrentUser(input: { token: string }): Promise<ActionResult<never>> {
+  const log = await requestLogger("invite.accept");
+  try {
+    return await acceptAndOpen(await createClient(), input.token, log);
+  } catch (err) {
+    unstable_rethrow(err);
+    log.error("accept failed", { error: err });
+    return fail("Something went wrong. Please try again.");
+  }
+}
+
+/** Signed in with the wrong account: sign out and come back to the same invitation. */
+export async function signOutForInvite(token: string) {
+  const supabase = await createClient();
+  await supabase.auth.signOut();
+  redirect(`/invite/${encodeURIComponent(token)}`);
 }
 
 export async function signOut() {

@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, fieldAria } from "@/components/ui/field";
 import { Input, Textarea } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { Notice } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { omit } from "@/lib/utils";
@@ -70,16 +71,16 @@ export function ContactForm({ kind }: { kind: "sales" | "support" }) {
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Your name" htmlFor="name" error={errors.name}>
-          <Input {...fieldAria("name", errors.name)} value={values.name} onChange={(e) => set("name")(e.target.value)} autoComplete="name" />
+          <Input {...fieldAria("name", errors.name)} value={values.name} onChange={(e) => set("name")(e.target.value)} placeholder="e.g. Ayesha Khan" maxLength={120} autoComplete="name" />
         </Field>
         <Field label="Email" htmlFor="email" error={errors.email}>
-          <Input {...fieldAria("email", errors.email)} type="email" value={values.email} onChange={(e) => set("email")(e.target.value)} autoComplete="email" />
+          <Input {...fieldAria("email", errors.email)} type="email" value={values.email} onChange={(e) => set("email")(e.target.value)} placeholder="you@restaurant.pk" autoComplete="email" />
         </Field>
         <Field label="Restaurant" htmlFor="restaurant" optional error={errors.restaurant}>
-          <Input {...fieldAria("restaurant", errors.restaurant)} value={values.restaurant} onChange={(e) => set("restaurant")(e.target.value)} />
+          <Input {...fieldAria("restaurant", errors.restaurant)} value={values.restaurant} onChange={(e) => set("restaurant")(e.target.value)} placeholder="e.g. Chai & Co., Lahore" maxLength={120} />
         </Field>
         <Field label="Mobile number" htmlFor="phone" optional error={errors.phone}>
-          <Input {...fieldAria("phone", errors.phone)} type="tel" placeholder="0300 1234567" value={values.phone ?? ""} onChange={(e) => set("phone")(e.target.value)} />
+          <NumericInput {...fieldAria("phone", errors.phone)} kind="phone" maxLength={16} placeholder="0300 1234567" value={values.phone ?? ""} onValueChange={set("phone")} />
         </Field>
       </div>
       {kind === "support" && (
@@ -88,7 +89,14 @@ export function ContactForm({ kind }: { kind: "sales" | "support" }) {
         </Field>
       )}
       <Field label={kind === "support" ? "What's going on?" : "How can we help?"} htmlFor="message" error={errors.message}>
-        <Textarea {...fieldAria("message", errors.message)} rows={5} value={values.message} onChange={(e) => set("message")(e.target.value)} />
+        <Textarea
+          {...fieldAria("message", errors.message)}
+          rows={5}
+          maxLength={4000}
+          placeholder={kind === "support" ? "e.g. The stamp screen says the code expired, but the guest just generated it." : "e.g. We run 3 cafés in Lahore and want to try Regulars at one first."}
+          value={values.message}
+          onChange={(e) => set("message")(e.target.value)}
+        />
       </Field>
       {/* Honeypot, hidden from people and screen readers */}
       <input type="text" tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" value={values.website} onChange={(e) => set("website")(e.target.value)} />

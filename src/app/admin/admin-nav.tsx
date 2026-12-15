@@ -1,6 +1,6 @@
 "use client";
 
-import { Inbox, LayoutDashboard, LogOut, Store } from "lucide-react";
+import { CircleDollarSign, Inbox, LayoutDashboard, LogOut, Store, Users } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "@/app/(auth)/actions";
@@ -11,6 +11,8 @@ import { cn } from "@/lib/utils";
 const ITEMS = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard },
   { href: "/admin/restaurants", label: "Restaurants", icon: Store },
+  { href: "/admin/revenue", label: "Revenue", icon: CircleDollarSign },
+  { href: "/admin/users", label: "Users", icon: Users },
   { href: "/admin/messages", label: "Messages", icon: Inbox },
 ];
 
@@ -39,6 +41,14 @@ export function AdminNav({ email }: { email: string }) {
         <LogoMark className="size-6" />
         <Badge tone="brand">Admin</Badge>
         <nav className="ml-2 flex gap-1">{links}</nav>
+        <button
+          type="button"
+          onClick={() => void signOut()}
+          aria-label="Sign out"
+          className="ml-auto flex size-9 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-ink"
+        >
+          <LogOut className="size-4" />
+        </button>
       </header>
       <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-line bg-surface lg:flex">
         <div className="flex items-center gap-2.5 border-b border-line px-4 py-4">

@@ -17,7 +17,7 @@ The assignment judges two things above all: **a first-time user gets value withi
 | Lead with loyalty, not QR ordering | Ordering needs a menu, a kitchen workflow and payments before anyone gets value. A stamp card delivers value on day one with zero setup beyond one rule. |
 | Cashier enters a 4-digit code with the bill amount | Works with any till, any POS and cash. No integration needed. It still enforces the PRD's rules: verified guest, minimum spend, one stamp per day. |
 | Guests never install an app or create an account | A QR code and a phone OTP. The reward is shown *before* we ask for the number (PRD risk table). |
-| One free plan + one paid plan | The simplest paywall story: Starter is free and capped, Pro is $199/month and unlimited. One decision for the owner. |
+| One paid plan, no free tier | Owners register and design their card for free, then "Go live" with Pro. One decision, one price, and every guest who scans an unpaid restaurant's QR is a measured paywall signal. |
 
 ## 2. The moment of value
 
@@ -31,25 +31,25 @@ The assignment judges two things above all: **a first-time user gets value withi
 
 ## 3. Monetisation
 
-| | **Starter** — Free | **Pro** — $199 / month per restaurant |
-|---|---|---|
-| Branches | 1 | Unlimited |
-| Loyalty members | 100 | Unlimited |
-| Staff seats | 2 | Unlimited |
-| WhatsApp automations (progress, unlock, expiry reminders) | — | ✓ |
-| Win-back campaigns for lapsed guests | — | ✓ |
-| Customer list export, full analytics | — | ✓ |
+**Pro: $199 / month per restaurant.** Every branch, member and seat included. Owners can register, design their card and look around for free; guests can only join once the restaurant goes live.
 
-Prices and limits live in the `public.plans` table, the single source of truth read by both the app and the database. Stripe IDs are stored there by `npm run stripe:setup`.
+| Included in Pro | |
+|---|---|
+| Unlimited loyalty members, branches and team seats | ✓ |
+| Cashier stamp screen, rewards, fraud controls (min bill, one stamp a day) | ✓ |
+| Menu with categories and photos | ✓ |
+| Analytics with PDF and CSV reports, customer export | ✓ |
+| WhatsApp nudges and win-back (rolling out) | ✓ |
+
+Prices and limits live in `public.plans` (the hidden `starter` row = "not live": 0 members, 1 branch, 1 seat). Stripe IDs are stored there by `npm run stripe:setup`.
 
 **Where the paywall sits:**
-1. **Member cap.** Guest #101 cannot join. The attempt is logged, and the dashboard shows *"14 guests tried to join this week — your Starter plan is full"*. This is the strongest trigger, because the restaurant is already turning customers away.
-2. **Locked revenue.** The dashboard shows *"23 guests are 1 visit away from a reward"* with a locked "Nudge them on WhatsApp" button.
-3. **Second branch.** "Add branch" opens the upgrade sheet.
+1. **First run.** After registering, the owner lands on a full-screen paywall (benefits, price, the maths), then a welcome screen and a guided setup that resumes where they left off.
+2. **Blocked joins.** Guests who scan an unpaid restaurant's QR are turned away and counted: *"14 guests tried to join this month"*.
+3. **Locked revenue.** The dashboard lists guests one visit from a reward with a locked "Nudge them on WhatsApp".
+4. **Growth.** A second branch or the first team invite opens the upgrade sheet.
 
-**Why they pay:** one returning table per week covers the plan. The dashboard frames Pro against measured repeat revenue, not features.
-
-**Checkout:** Stripe Checkout (sandbox), Stripe Customer Portal for cancel and update card, and a webhook that keeps `public.subscriptions` in sync.
+**Checkout:** Stripe Checkout (test mode) → webhook (`subscriptions` + `invoices` kept in sync, idempotent via `stripe_events`) → Customer Portal for card and cancellation. Invoices are downloadable as PDF from the billing page; the admin console reports MRR and collected revenue from them.
 
 > Stripe does not onboard Pakistani merchants. In production, billing would run through a local aggregator (Safepay / PayFast) or a foreign entity. Stripe test mode demonstrates the full flow for the assignment.
 
@@ -57,7 +57,8 @@ Prices and limits live in the `public.plans` table, the single source of truth r
 
 ```
 Next.js 16 (App Router, Vercel)
-├── Marketing + auth       /  /register  /login  /invite/[token]
+├── Marketing + auth       /  /register  /login  /invite/[token]  /auth/confirm
+├── First run              /start/[org] (paywall) → /welcome → /setup (guided, resumable)
 ├── Restaurant app         /app/[org]/…           (signed-in restaurant users, RLS)
 ├── Guest card             /r/[branchCode]        (phone OTP, service role, server-only)
 ├── Platform admin         /admin/…               (platform_admins only)
@@ -140,59 +141,42 @@ Rough load at 10k restaurants: ~30M customers, ~500k visits/day, ~180M visits/ye
 
 ## 7. Milestones
 
-### M0 — Foundation ✅ *(session 2026-12-14)*
-- [x] Next.js 16 + TypeScript + Tailwind v4 scaffold
-- [x] Supabase schema: tenancy, roles, plans, subscriptions, audit log, loyalty core (4 migrations)
-- [x] RLS on every table; tenant isolation verified by smoke test
-- [x] Loyalty rules as transactional RPCs; 7-step smoke test passes on the live DB
-- [x] Stripe sandbox product (Pro $199/mo) linked to `plans`
-- [x] Structured logger, validated env, Supabase clients (user / browser / admin), `proxy.ts`
-- [x] Design tokens (light/dark), themed scrollbars, base layout
+### M0 — Foundation ✅ *(Iteration 1)*
+Next.js 16 + Supabase scaffold, tenancy/loyalty schema with RLS, transactional loyalty RPCs, Stripe product, structured logging, validated env, design tokens.
 
-### M1 — Restaurant accounts
-- [ ] UI kit: button, input, OTP input, custom select/combobox, dialog/sheet, toast, skeletons
-- [ ] Marketing home with **Register your restaurant** and **Sign in**
-- [ ] Register restaurant: details → email OTP → `register_restaurant()` → onboarding
-- [ ] Sign in with email OTP (unknown email → "No restaurant registered with this email")
-- [ ] Supabase Auth email template showing `{{ .Token }}`; custom SMTP (Resend) for deliverability
-- [ ] App shell `/app/[org]`: sidebar, restaurant switcher, account menu, sign out
-- [ ] Session → membership resolution; users without a restaurant land on onboarding
+### M1–M4 — Accounts, core loop, monetisation, dashboard ✅ *(Iteration 2)*
+- [x] UI kit (custom select, dialog, dropdown, OTP input, toasts, skeletons) and marketing site
+- [x] Register / sign in with email codes (rate limited, no passwords)
+- [x] Loyalty card with live preview, QR poster, guest card `/r/[code]` (EN/Urdu, phone OTP)
+- [x] Cashier stamp screen, reward redemption
+- [x] Paid-only pricing, Stripe Checkout, Customer Portal, webhook
+- [x] Overview dashboard, customers list, platform admin console
 
-### M2 — Core loop: card → stamp → reward
-- [ ] Onboarding: reward setup with live card preview → QR poster (PNG/PDF)
-- [ ] Guest card `/r/[code]`: reward upfront → phone → OTP (dev mode shows the code) → card
-- [ ] Marketing consent checkbox, unticked by default (CI-03)
-- [ ] Live check-in code; card animates the new stamp after the cashier claims it
-- [ ] Cashier **Stamp** screen: 4-digit code + bill amount → result (counted / below minimum / already today)
-- [ ] Redeem reward at the till; void a visit (manager, with reason)
+### M5 — Team, branches, insights ✅ *(Iteration 3)*
+- [x] Invite managers/cashiers by email; accept via link + email code; remove members; seat limits
+- [x] Branch management (Pro) with a branch switcher; QR poster and stamp screen per branch
+- [x] Customers: search, segments, pagination, guest detail with visit history, void a visit (with reason)
+- [x] CSV export (Pro, audited); "one visit away" list with locked WhatsApp nudge
+- [x] Analytics: KPIs vs previous period, charts (returning vs new, bills, busiest days, guest mix), top regulars; PDF and CSV reports
+- [x] Menu: categories, items, prices, labels, photos (resized in the browser), sold-out toggle
 
-### M3 — Monetisation
-- [ ] Pricing page (reads `plans`)
-- [ ] Paywall moments: member cap banner, locked WhatsApp nudge, second branch
-- [ ] Stripe Checkout → webhook (`/api/webhooks/stripe`, idempotent via `stripe_events`) → plan active
-- [ ] Billing page + Stripe Customer Portal; past-due banner
+### M6 — First-run experience ✅ *(Iteration 3)*
+- [x] Full-screen paywall → welcome → guided 6-step setup, progress saved server-side (resumes after sign-out)
+- [x] Dashboard onboarding checklist derived from real data
+- [x] Number-only inputs with a short toast, placeholders everywhere, live field validation
+- [x] Production email templates (code + one-click fallback link + raw link, plain-text part)
 
-### M4 — Owner dashboard
-- [ ] Overview: new vs returning guests, repeat-visit rate, rewards unlocked/redeemed
-- [ ] "Almost there" list (1 visit away) and "At risk" list (lapsed 30+ days)
-- [ ] Customers table with search, filters and export (Pro)
-- [ ] Blocked joins counter (Starter)
+### M7 — Platform admin ✅ *(Iteration 3)*
+- [x] Overview with MRR, collected revenue and growth charts
+- [x] Restaurants: point of contact, performance, status filters, CSV and PDF platform report
+- [x] Restaurant detail: contact (email/phone/WhatsApp), 30-day activity chart, invoices, team, audit log, grant Pro / suspend
+- [x] Revenue: monthly chart, invoice list, CSV
+- [x] Users: search, platform-admin access, suspend sign-in, CSV
 
-### M5 — Team & branches
-- [ ] Invite manager/staff by email → accept via OTP
-- [ ] Branch management (Pro): name, address, province, Google Maps link, QR per branch
-- [ ] Audit log viewer
-
-### M6 — Platform admin `/admin`
-- [ ] Restaurants list: search, plan, status, members, visits, created date
-- [ ] Restaurant detail: owners, branches, subscription, recent audit log
-- [ ] Actions: suspend/reactivate, change plan (comp), logged support access
-- [ ] KPIs: restaurants, paying restaurants, MRR, guests, visits / day
-
-### M7 — Launch & submission
-- [ ] Deploy to Vercel (`restaurant-automation-nu.vercel.app`); env vars; Stripe webhook live
-- [ ] Seeded demo restaurant + demo guest for reviewers
-- [ ] Submission note (idea, journey, monetisation, first 100 paying users)
+### M8 — Launch & submission
+- [x] Seeded demo restaurant + demo guest (`npm run db:seed-demo`)
+- [x] Submission note (`docs/SUBMISSION.md`)
+- [ ] Vercel env: `DEMO_ACCOUNT_EMAIL`, Stripe webhook events incl. `invoice.paid`
 - [ ] Loom walkthrough (5–10 min)
 
 ## Later (beyond the assignment)
@@ -217,5 +201,6 @@ cp .env.example .env        # fill in Supabase + Stripe test keys
 npm run db:push             # apply migrations
 npm run db:test             # smoke-test loyalty rules (rolled back)
 npm run stripe:setup        # create/reuse the Pro product, store price id
+npm run db:seed-demo        # optional: demo restaurant "Kahwa House" with 90 days of data
 npm run dev                 # http://localhost:3000
 ```

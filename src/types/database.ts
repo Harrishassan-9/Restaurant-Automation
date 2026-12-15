@@ -196,6 +196,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"invoices": {
+                  Row: {
+                    "amount_due_minor": number,"amount_paid_minor": number,"created_at": string,"currency": string,"hosted_invoice_url": string | null,"id": string,"invoice_pdf": string | null,"number": string | null,"organization_id": string,"paid_at": string | null,"period_end": string | null,"period_start": string | null,"status": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount_due_minor"?: number,"amount_paid_minor"?: number,"created_at"?: string,"currency": string,"hosted_invoice_url"?: string | null,"id": string,"invoice_pdf"?: string | null,"number"?: string | null,"organization_id": string,"paid_at"?: string | null,"period_end"?: string | null,"period_start"?: string | null,"status": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "amount_due_minor"?: number,"amount_paid_minor"?: number,"created_at"?: string,"currency"?: string,"hosted_invoice_url"?: string | null,"id"?: string,"invoice_pdf"?: string | null,"number"?: string | null,"organization_id"?: string,"paid_at"?: string | null,"period_end"?: string | null,"period_start"?: string | null,"status"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "invoices_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"loyalty_programs": {
                   Row: {
                     "created_at": string,"created_by": string | null,"id": string,"is_current": boolean,"min_spend_minor": number,"organization_id": string,"reward_description": string | null,"reward_title": string,"reward_validity_days": number,"version": number,"visits_required": number,"window_days": number
@@ -210,6 +230,52 @@ isOneToOne: false
                   Relationships: [
                     {
       foreignKeyName: "loyalty_programs_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"menu_categories": {
+                  Row: {
+                    "created_at": string,"description": string | null,"id": string,"is_active": boolean,"name": string,"organization_id": string,"sort_order": number,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"description"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"organization_id": string,"sort_order"?: number,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"description"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"organization_id"?: string,"sort_order"?: number,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "menu_categories_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"menu_items": {
+                  Row: {
+                    "category_id": string,"created_at": string,"description": string | null,"id": string,"image_path": string | null,"is_available": boolean,"is_featured": boolean,"name": string,"organization_id": string,"price_minor": number,"sort_order": number,"tags": (string)[],"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "category_id": string,"created_at"?: string,"description"?: string | null,"id"?: string,"image_path"?: string | null,"is_available"?: boolean,"is_featured"?: boolean,"name": string,"organization_id": string,"price_minor": number,"sort_order"?: number,"tags"?: (string)[],"updated_at"?: string
+                  }
+                  Update: {
+                    "category_id"?: string,"created_at"?: string,"description"?: string | null,"id"?: string,"image_path"?: string | null,"is_available"?: boolean,"is_featured"?: boolean,"name"?: string,"organization_id"?: string,"price_minor"?: number,"sort_order"?: number,"tags"?: (string)[],"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "menu_items_organization_id_category_id_fkey"
+      columns: ["organization_id","category_id"]
+isOneToOne: false
+      referencedRelation: "menu_categories"
+      referencedColumns: ["organization_id","id"]
+    },{
+      foreignKeyName: "menu_items_organization_id_fkey"
       columns: ["organization_id"]
 isOneToOne: false
       referencedRelation: "organizations"
@@ -244,14 +310,14 @@ isOneToOne: false
                   ]
                 },"organizations": {
                   Row: {
-                    "brand_color": string,"city": string | null,"country_code": string,"created_at": string,"created_by": string | null,"currency": string,"id": string,"logo_path": string | null,"name": string,"onboarding_completed_at": string | null,"phone": string | null,"slug": string,"status": Database["public"]['Enums']["org_status"],"timezone": string,"updated_at": string
+                    "brand_color": string,"city": string | null,"country_code": string,"created_at": string,"created_by": string | null,"currency": string,"id": string,"logo_path": string | null,"name": string,"onboarding_completed_at": string | null,"phone": string | null,"setup_status": string,"setup_step": string | null,"slug": string,"status": Database["public"]['Enums']["org_status"],"timezone": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "brand_color"?: string,"city"?: string | null,"country_code"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"logo_path"?: string | null,"name": string,"onboarding_completed_at"?: string | null,"phone"?: string | null,"slug": string,"status"?: Database["public"]['Enums']["org_status"],"timezone"?: string,"updated_at"?: string
+                    "brand_color"?: string,"city"?: string | null,"country_code"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"logo_path"?: string | null,"name": string,"onboarding_completed_at"?: string | null,"phone"?: string | null,"setup_status"?: string,"setup_step"?: string | null,"slug": string,"status"?: Database["public"]['Enums']["org_status"],"timezone"?: string,"updated_at"?: string
                   }
                   Update: {
-                    "brand_color"?: string,"city"?: string | null,"country_code"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"logo_path"?: string | null,"name"?: string,"onboarding_completed_at"?: string | null,"phone"?: string | null,"slug"?: string,"status"?: Database["public"]['Enums']["org_status"],"timezone"?: string,"updated_at"?: string
+                    "brand_color"?: string,"city"?: string | null,"country_code"?: string,"created_at"?: string,"created_by"?: string | null,"currency"?: string,"id"?: string,"logo_path"?: string | null,"name"?: string,"onboarding_completed_at"?: string | null,"phone"?: string | null,"setup_status"?: string,"setup_step"?: string | null,"slug"?: string,"status"?: Database["public"]['Enums']["org_status"],"timezone"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     
@@ -446,16 +512,42 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "admin_platform_stats":
+            "accept_invitation":
+{ Args: { "p_token_hash": string }; Returns: string
+                           },
+"admin_daily_stats":
+{ Args: { "p_days"?: number }; Returns: {
+              "day": string,"new_guests": number,"new_restaurants": number,"rewards": number,"visits": number
+            }[]
+                           },
+"admin_platform_stats":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
 "admin_restaurants":
+{ Args: { "p_limit"?: number,"p_offset"?: number,"p_plan"?: Database["public"]['Enums']["plan_tier"],"p_search"?: string }; Returns: {
+              "branches": number,"city": string,"created_at": string,"current_period_end": string,"id": string,"last_visit_at": string,"members": number,"name": string,"onboarding_completed": boolean,"owner_email": string,"owner_name": string,"owner_phone": string,"phone": string,"plan": Database["public"]['Enums']["plan_tier"],"revenue_minor": number,"rewards_30d": number,"slug": string,"status": Database["public"]['Enums']["org_status"],"subscription_status": Database["public"]['Enums']["subscription_status"],"team": number,"total_count": number,"visits_30d": number
+            }[]
+                           },
+"admin_revenue_monthly":
+{ Args: { "p_months"?: number }; Returns: {
+              "invoices": number,"month": string,"paying_restaurants": number,"revenue_minor": number
+            }[]
+                           },
+"admin_users":
 { Args: { "p_limit"?: number,"p_offset"?: number,"p_search"?: string }; Returns: {
-              "city": string,"created_at": string,"id": string,"members": number,"name": string,"onboarding_completed": boolean,"owner_email": string,"plan": Database["public"]['Enums']["plan_tier"],"slug": string,"status": Database["public"]['Enums']["org_status"],"subscription_status": Database["public"]['Enums']["subscription_status"],"total_count": number,"visits_30d": number
+              "banned_until": string,"created_at": string,"email": string,"full_name": string,"id": string,"is_platform_admin": boolean,"last_sign_in_at": string,"phone": string,"restaurants": Json,"total_count": number
+            }[]
+                           },
+"almost_there":
+{ Args: { "p_limit"?: number,"p_org": string }; Returns: {
+              "customer_id": string,"display_name": string,"last_visit_at": string,"marketing_opt_in": boolean,"phone_e164": string,"stamps": number,"total_count": number,"visits_required": number
             }[]
                            },
 "claim_check_in":
 { Args: { "p_bill_minor": number,"p_branch": string,"p_code": string }; Returns: Json
+                           },
+"create_branch":
+{ Args: { "p_address": string,"p_city": string,"p_google_maps_url": string,"p_name": string,"p_org": string,"p_province": Database["public"]['Enums']["pk_province"] }; Returns: string
                            },
 "guest_card":
 { Args: { "p_branch_code": string,"p_diner"?: string }; Returns: Json
@@ -463,10 +555,16 @@ isOneToOne: false
 "guest_check_in":
 { Args: { "p_branch_code": string,"p_diner": string }; Returns: Json
                            },
+"invite_member":
+{ Args: { "p_branch": string,"p_email": string,"p_org": string,"p_role": Database["public"]['Enums']["org_role"],"p_token_hash": string }; Returns: string
+                           },
 "my_restaurants":
 { Args: Record<PropertyKey, never>; Returns: {
               "branch_id": string,"name": string,"onboarding_completed": boolean,"organization_id": string,"plan": Database["public"]['Enums']["plan_tier"],"role": Database["public"]['Enums']["org_role"],"slug": string,"status": Database["public"]['Enums']["org_status"]
             }[]
+                           },
+"record_customer_export":
+{ Args: { "p_org": string,"p_rows": number }; Returns: undefined
                            },
 "redeem_reward":
 { Args: { "p_branch": string,"p_reward": string }; Returns: Json
@@ -474,11 +572,28 @@ isOneToOne: false
 "register_restaurant":
 { Args: { "p_city": string,"p_name": string,"p_phone"?: string,"p_province"?: Database["public"]['Enums']["pk_province"] }; Returns: string
                            },
+"remove_member":
+{ Args: { "p_org": string,"p_user": string }; Returns: undefined
+                           },
+"restaurant_daily_stats":
+{ Args: { "p_days"?: number,"p_org": string }; Returns: {
+              "day": string,"new_members": number,"returning_guests": number,"rewards_redeemed": number,"rewards_unlocked": number,"spend_minor": number,"stamped": number,"visits": number
+            }[]
+                           },
+"revoke_invitation":
+{ Args: { "p_invitation": string }; Returns: undefined
+                           },
 "save_loyalty_program":
 { Args: { "p_min_spend_minor": number,"p_org": string,"p_reward_description": string,"p_reward_title": string,"p_reward_validity_days": number,"p_visits_required": number,"p_window_days": number }; Returns: string
                            },
 "staff_check_in_preview":
 { Args: { "p_branch": string,"p_code": string }; Returns: Json
+                           },
+"staff_customer_card":
+{ Args: { "p_customer": string }; Returns: Json
+                           },
+"update_branch":
+{ Args: { "p_address": string,"p_branch": string,"p_city": string,"p_google_maps_url": string,"p_is_active": boolean,"p_name": string,"p_province": Database["public"]['Enums']["pk_province"] }; Returns: undefined
                            },
 "void_visit":
 { Args: { "p_reason": string,"p_visit": string }; Returns: undefined

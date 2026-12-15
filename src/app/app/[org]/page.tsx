@@ -1,4 +1,4 @@
-import { ArrowRight, Gift, Lock, MessageCircle, QrCode, Repeat, Stamp, UserPlus, Users } from "lucide-react";
+import { Gift, Lock, MessageCircle, QrCode, Repeat, Sparkles, Stamp, UserPlus, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -7,10 +7,12 @@ import { Badge, Card, PageHeader } from "@/components/ui/misc";
 import { Skeleton } from "@/components/ui/spinner";
 import { requireRestaurant } from "@/lib/auth/session";
 import { getPlanUsage } from "@/lib/billing/usage";
-import { getOverview } from "@/lib/dashboard/queries";
+import { getOnboarding } from "@/lib/dashboard/onboarding";
+import { getAlmostThere, getOverview } from "@/lib/dashboard/queries";
 import { formatDate, formatMoney, pluralize } from "@/lib/format";
 import { getCurrentProgram } from "@/lib/loyalty/queries";
 import { formatPkMobile } from "@/lib/phone";
+import { OnboardingChecklist } from "./onboarding-checklist";
 
 export const metadata: Metadata = { title: "Overview" };
 
@@ -26,7 +28,13 @@ async function Overview({ params }: { params: Promise<{ org: string }> }) {
   const { org } = await params;
   const ctx = await requireRestaurant(org);
   const orgId = ctx.restaurant.organization_id;
-  const [program, stats, usage] = await Promise.all([getCurrentProgram(orgId), getOverview(orgId), getPlanUsage(orgId)]);
+  const [program, stats, usage, onboarding, almost] = await Promise.all([
+    getCurrentProgram(orgId),
+    getOverview(orgId),
+    getPlanUsage(orgId),
+    ctx.restaurant.role === "owner" ? getOnboarding(orgId, ctx.branch.id) : Promise.resolve(null),
+    getAlmostThere(orgId),
+  ]);
   const base = `/app/${org}`;
   const repeatRate = stats.members ? Math.round((stats.returningMembers / stats.members) * 100) : 0;
 
@@ -44,20 +52,12 @@ async function Overview({ params }: { params: Promise<{ org: string }> }) {
         }
       />
 
-      {!program && ctx.can.manageProgram && (
-        <Card className="flex flex-col items-start gap-4 border-brand/30 bg-brand-soft/40 p-6 sm:flex-row sm:items-center">
-          <div className="flex size-11 items-center justify-center rounded-full bg-brand text-brand-ink">
-            <Gift className="size-5" />
-          </div>
-          <div className="flex-1">
-            <p className="font-semibold">Design your loyalty card to go live</p>
-            <p className="text-sm text-muted">Pick a reward and a rule. It takes about 30 seconds.</p>
-          </div>
-          <Button asChild>
-            <Link href={`${base}/setup`}>
-              Set it up <ArrowRight className="size-4" />
-            </Link>
-          </Button>
+      {onboarding && <OnboardingChecklist slug={org} restaurantName={ctx.restaurant.name} steps={onboarding} />}
+
+      {!program && !onboarding && (
+        <Card className="flex items-center gap-4 p-5">
+          <Gift className="size-5 text-brand" />
+          <p className="text-sm text-muted">The owner hasn&apos;t set up the loyalty card yet. Stamping starts once it&apos;s ready.</p>
         </Card>
       )}
 
@@ -120,6 +120,47 @@ async function Overview({ params }: { params: Promise<{ org: string }> }) {
         </Card>
 
         <div className="grid content-start gap-4">
+          <Card className="overflow-hidden">
+            <div className="flex items-center gap-2 border-b border-line px-5 py-4">
+              <Sparkles className="size-4 text-brand" />
+              <p className="font-semibold">One visit away</p>
+              <span className="ml-auto text-[13px] tabular-nums text-muted">{almost.total}</span>
+            </div>
+            {almost.rows.length === 0 ? (
+              <p className="px-5 py-5 text-sm text-muted">Guests one stamp from a reward show up here, so you can nudge them back.</p>
+            ) : (
+              <ul className="divide-y divide-line">
+                {almost.rows.map((g) => (
+                  <li key={g.customer_id}>
+                    <Link href={`${base}/customers/${g.customer_id}`} className="flex items-center gap-3 px-5 py-2.5 transition-colors hover:bg-canvas/60">
+                      <span className="min-w-0 flex-1 truncate text-sm font-medium">{g.display_name ?? formatPkMobile(g.phone_e164)}</span>
+                      <span className="text-xs tabular-nums text-muted">
+                        {g.stamps}/{g.visits_required}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {almost.total > 0 && (
+              <div className="border-t border-line p-3">
+                {usage.plan === "pro" ? (
+                  <Button variant="secondary" size="sm" className="w-full" disabled>
+                    <MessageCircle className="size-3.5" /> WhatsApp nudges arrive with messaging
+                  </Button>
+                ) : (
+                  ctx.can.manageBilling && (
+                    <Button asChild variant="soft" size="sm" className="w-full">
+                      <Link href={`${base}/billing`}>
+                        <Lock className="size-3.5" /> Nudge them on WhatsApp · Pro
+                      </Link>
+                    </Button>
+                  )
+                )}
+              </div>
+            )}
+          </Card>
+
           <Card className="p-5">
             <div className="flex items-center gap-2">
               <MessageCircle className="size-4 text-brand" />

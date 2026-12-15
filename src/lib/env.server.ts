@@ -12,6 +12,8 @@ const serverSchema = z
     EMAIL_DELIVERY_MODE: z.enum(["dev", "resend"]).default("dev"),
     RESEND_API_KEY: z.string().optional(),
     EMAIL_FROM: z.string().default("Regulars <onboarding@resend.dev>"),
+    /** Shared reviewer account: its sign-in code is shown on screen, never emailed. */
+    DEMO_ACCOUNT_EMAIL: z.email().optional().or(z.literal("").transform(() => undefined)),
     STRIPE_SECRET_KEY: z.string().startsWith("sk_"),
     STRIPE_WEBHOOK_SECRET: z.string().startsWith("whsec_"),
   })

@@ -18,12 +18,22 @@ begin
   return public.claim_check_in(current_setting('test.branch')::uuid, v -> 'check_in' ->> 'code', p_bill);
 end $$;
 
--- Pretend all visits so far happened a day earlier.
-create function pg_temp.next_day() returns void language sql as $$
-  update public.visits
-     set business_date = business_date - 1, created_at = created_at - interval '1 day'
-   where organization_id = current_setting('test.org')::uuid;
-$$;
+-- Pretend all visits so far happened a day earlier. Oldest first: the
+-- one-counted-visit-per-day unique index is checked row by row, so a single
+-- UPDATE could briefly collide depending on physical row order.
+create function pg_temp.next_day() returns void language plpgsql as $$
+declare r record;
+begin
+  for r in
+    select id from public.visits
+    where organization_id = current_setting('test.org')::uuid
+    order by business_date, created_at
+  loop
+    update public.visits
+       set business_date = business_date - 1, created_at = created_at - interval '1 day'
+     where id = r.id;
+  end loop;
+end $$;
 
 -- Fixtures ----------------------------------------------------------------------
 insert into auth.users (id, email, aud, role, raw_user_meta_data) values
