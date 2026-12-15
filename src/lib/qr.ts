@@ -16,3 +16,10 @@ export async function qrSvg(text: string, color = "#17140f"): Promise<string> {
     color: { dark: color, light: "#00000000" },
   });
 }
+
+/** Table QR: the branch's guest page, pinned to a table so orders know where to go. */
+export function tableUrl(branchCode: string, tableCode: string): string {
+  const url = new URL(guestUrl(branchCode));
+  url.searchParams.set("t", tableCode);
+  return url.toString();
+}

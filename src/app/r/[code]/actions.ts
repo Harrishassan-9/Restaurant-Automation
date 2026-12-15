@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { fail, ok, type ActionResult } from "@/lib/action-result";
 import { getGuestCard, type GuestCard } from "@/lib/guest/card";
+import { getGuestOrders, isRefCode, isTableCode, type GuestOrder } from "@/lib/guest/ordering";
 import { GuestOtpError, sendGuestCode, verifyGuestCode } from "@/lib/guest/phone-otp";
 import { endGuestSession, getGuestDinerId, startGuestSession } from "@/lib/guest/session";
 import { createLogger } from "@/lib/logger";
@@ -43,6 +44,7 @@ export async function verifyGuest(input: {
   phone: string;
   code: string;
   marketingOptIn: boolean;
+  ref?: string;
 }): Promise<ActionResult<{ card: GuestCard; limitReached?: boolean }>> {
   const l = await reqLog("verify", input.branch);
   const phone = normalizePkMobile(input.phone);
@@ -69,7 +71,7 @@ export async function verifyGuest(input: {
 
     await startGuestSession(diner.id, (await headers()).get("user-agent"));
 
-    const checkIn = await checkInFor(input.branch, diner.id, l);
+    const checkIn = await checkInFor(input.branch, diner.id, l, input.ref);
     if (checkIn.limitReached) {
       return ok({ card: (await getGuestCard(input.branch, diner.id))!, limitReached: true });
     }
@@ -91,12 +93,12 @@ export async function verifyGuest(input: {
 }
 
 /** Returning guest (remembered device): get today's check-in code. */
-export async function checkInAgain(input: { branch: string }): Promise<ActionResult<{ card: GuestCard; limitReached?: boolean }>> {
+export async function checkInAgain(input: { branch: string; ref?: string }): Promise<ActionResult<{ card: GuestCard; limitReached?: boolean }>> {
   const l = await reqLog("check_in", input.branch);
   const dinerId = await getGuestDinerId();
   if (!dinerId) return fail("Please verify your number again.", { code: "signed_out" });
   try {
-    const { limitReached } = await checkInFor(input.branch, dinerId, l);
+    const { limitReached } = await checkInFor(input.branch, dinerId, l, input.ref);
     return ok({ card: (await getGuestCard(input.branch, dinerId))!, limitReached });
   } catch (err) {
     l.error("check-in failed", { dinerId, error: err });
@@ -119,8 +121,12 @@ export async function guestSignOut() {
   await endGuestSession();
 }
 
-async function checkInFor(branch: string, dinerId: string, l: ReturnType<typeof log.child>) {
-  const { data, error } = await createAdminClient().rpc("guest_check_in", { p_branch_code: branch, p_diner: dinerId });
+async function checkInFor(branch: string, dinerId: string, l: ReturnType<typeof log.child>, ref?: string) {
+  const { data, error } = await createAdminClient().rpc("guest_check_in", {
+    p_branch_code: branch,
+    p_diner: dinerId,
+    p_ref: isRefCode(ref) ? ref : undefined,
+  });
   if (error) throw error;
   const result = data as { error?: string; customer_id?: string; check_in?: { code: string } };
   if (result.error === "member_limit_reached") {
@@ -129,4 +135,103 @@ async function checkInFor(branch: string, dinerId: string, l: ReturnType<typeof 
   }
   l.debug("check-in issued", { dinerId, customerId: result.customer_id });
   return { limitReached: false as const, customerId: result.customer_id ?? null };
+}
+
+// -----------------------------------------------------------------------------
+// Ordering from the table
+// -----------------------------------------------------------------------------
+
+const orderSchema = z.object({
+  branch: branchCode,
+  table: z.string().refine(isTableCode),
+  note: z.string().trim().max(300).optional(),
+  items: z
+    .array(z.object({ id: z.uuid(), qty: z.number().int().min(1).max(20) }))
+    .min(1)
+    .max(30),
+});
+
+/** Prices, availability and limits are enforced by guest_place_order, never trusted from here. */
+export async function placeOrder(input: z.input<typeof orderSchema>): Promise<ActionResult<{ number: number; orders: GuestOrder[] }>> {
+  const l = await reqLog("place_order", input.branch);
+  const parsed = orderSchema.safeParse(input);
+  if (!parsed.success) return fail("Please check your order.");
+  const dinerId = await getGuestDinerId();
+  if (!dinerId) return fail("Please verify your number first.", { code: "signed_out" });
+
+  const { data, error } = await createAdminClient().rpc("guest_place_order", {
+    p_branch_code: parsed.data.branch,
+    p_table_code: parsed.data.table,
+    p_diner: dinerId,
+    p_items: parsed.data.items,
+    p_note: parsed.data.note || undefined,
+  });
+  if (error) {
+    l.warn("order rejected", { dinerId, error });
+    if (error.hint === "item_unavailable") return fail("Something in your order just sold out. Please check the menu again.", { code: "item_unavailable" });
+    if (error.hint === "ordering_disabled") return fail("Ordering from the table is off right now. Please order with the staff.");
+    if (error.hint === "table_not_found") return fail("This table's QR isn't active. Please ask the staff.");
+    if (error.hint === "rate_limited") return fail("You've placed several orders just now. Please ask the staff if you need more.");
+    return fail("We couldn't send your order. Please try again.");
+  }
+  const placed = data as { id: string; number: number; total_minor: number };
+  l.info("order placed", { dinerId, orderId: placed.id, number: placed.number, totalMinor: placed.total_minor });
+  return ok({ number: placed.number, orders: await getGuestOrders(parsed.data.branch, dinerId) });
+}
+
+/** Polled while the guest has an open order. */
+export async function refreshOrders(input: { branch: string }): Promise<ActionResult<GuestOrder[]>> {
+  if (!branchCode.safeParse(input.branch).success) return fail("Invalid branch");
+  return ok(await getGuestOrders(input.branch, await getGuestDinerId()));
+}
+
+// -----------------------------------------------------------------------------
+// Birthday and feedback
+// -----------------------------------------------------------------------------
+
+export async function saveBirthday(input: { branch: string; month: number; day: number }): Promise<ActionResult<{ card: GuestCard; rewardIssued: boolean }>> {
+  const l = await reqLog("birthday", input.branch);
+  const parsed = z.object({ branch: branchCode, month: z.number().int().min(1).max(12), day: z.number().int().min(1).max(31) }).safeParse(input);
+  if (!parsed.success) return fail("Please choose a valid date.");
+  const dinerId = await getGuestDinerId();
+  if (!dinerId) return fail("Please verify your number again.", { code: "signed_out" });
+
+  const { data, error } = await createAdminClient().rpc("guest_set_birthday", {
+    p_branch_code: parsed.data.branch,
+    p_diner: dinerId,
+    p_month: parsed.data.month,
+    p_day: parsed.data.day,
+  });
+  if (error) {
+    l.warn("birthday rejected", { dinerId, error });
+    if (error.hint === "birthday_locked") return fail("Your birthday is already saved.", { code: "birthday_locked" });
+    if (error.hint === "invalid_date") return fail("Please choose a valid date.");
+    return fail("We couldn't save your birthday.");
+  }
+  l.info("birthday saved", { dinerId });
+  return ok({ card: (await getGuestCard(parsed.data.branch, dinerId))!, rewardIssued: !!(data as { reward_issued: boolean }).reward_issued });
+}
+
+export async function sendFeedback(input: { branch: string; visitId: string; rating: number; comment: string }): Promise<ActionResult<null>> {
+  const l = await reqLog("feedback", input.branch);
+  const parsed = z
+    .object({ branch: branchCode, visitId: z.uuid(), rating: z.number().int().min(1).max(5), comment: z.string().trim().max(500) })
+    .safeParse(input);
+  if (!parsed.success) return fail("Please choose a rating.");
+  const dinerId = await getGuestDinerId();
+  if (!dinerId) return fail("Please verify your number again.", { code: "signed_out" });
+
+  const { error } = await createAdminClient().rpc("guest_leave_feedback", {
+    p_branch_code: parsed.data.branch,
+    p_diner: dinerId,
+    p_visit: parsed.data.visitId,
+    p_rating: parsed.data.rating,
+    p_comment: parsed.data.comment,
+  });
+  if (error) {
+    l.warn("feedback rejected", { dinerId, error });
+    return fail("We couldn't save your feedback.");
+  }
+  l.info("feedback received", { dinerId, rating: parsed.data.rating });
+  return ok(null);
 }

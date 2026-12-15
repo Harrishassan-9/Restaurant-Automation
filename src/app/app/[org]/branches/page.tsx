@@ -32,7 +32,7 @@ async function Branches({ params }: { params: Promise<{ org: string }> }) {
   const [{ data: branches, error }, usage, { data: visits }] = await Promise.all([
     supabase
       .from("branches")
-      .select("id, name, address, city, google_maps_url, is_active, public_code, created_at")
+      .select("id, name, address, city, google_maps_url, google_review_url, is_active, public_code, created_at")
       .eq("organization_id", orgId)
       .order("created_at"),
     getPlanUsage(orgId),
@@ -57,6 +57,7 @@ async function Branches({ params }: { params: Promise<{ org: string }> }) {
         address: b.address ?? "",
         city: b.city ?? "",
         googleMapsUrl: b.google_maps_url ?? "",
+        googleReviewUrl: b.google_review_url ?? "",
         isActive: b.is_active,
         visits30d: visitsByBranch.get(b.id) ?? 0,
         isCurrent: b.id === ctx.branch.id,

@@ -60,7 +60,7 @@ Next.js 16 (App Router, Vercel)
 ├── Marketing + auth       /  /register  /login  /invite/[token]  /auth/confirm
 ├── First run              /start/[org] (paywall) → /welcome → /setup (guided, resumable)
 ├── Restaurant app         /app/[org]/…           (signed-in restaurant users, RLS)
-├── Guest card             /r/[branchCode]        (phone OTP, service role, server-only)
+├── Guest card + e-menu    /r/[branchCode]?t=[table]  (menu, ordering, phone OTP, service role)
 ├── Platform admin         /admin/…               (platform_admins only)
 ├── Stripe webhook         /api/webhooks/stripe
 └── proxy.ts               session refresh, route guards, x-request-id
@@ -179,13 +179,24 @@ Next.js 16 + Supabase scaffold, tenancy/loyalty schema with RLS, transactional l
 - [ ] Vercel env: `DEMO_ACCOUNT_EMAIL`, Stripe webhook events incl. `invoice.paid`
 - [ ] Loom walkthrough (5–10 min)
 
+### M9 — Ordering, invoicing, growth loops, security ✅ *(Iteration 4)*
+- [x] Tables with their own QR (`/r/{branch}?t={table}`), bulk add, printable QR sheet
+- [x] Guest e-menu on every QR: categories, photos, labels, sold-out
+- [x] QR table ordering: cart, verified-phone ordering, live status for the guest, orders board for staff (chime, kitchen flow, cancel with reason)
+- [x] Tax invoices: tax authority, NTN/registration, rate by payment method (cash vs card/Raast/wallets), service charge, gapless invoice numbers, A5 PDF for staff and guest
+- [x] Closing a bill stamps the guest's card automatically (no separate code)
+- [x] Roman Urdu on the guest card (EN / Roman / اردو)
+- [x] Birthday rewards (guest sets birthday once; issued daily by pg_cron and at check-in)
+- [x] Referral rewards (share link on WhatsApp; reward when the friend's first bill is stamped)
+- [x] Feedback after a visit, with a one-tap Google review prompt for 4–5 stars
+- [x] WhatsApp campaigns (one-visit-away nudge, win-back) with consent, cooldowns and an outbox; Meta Cloud API or demo mode
+- [x] Security pass: column-level grants (owners can't lift a suspension, bypass branch limits or edit counters), anon locked out of every table and function, CSP and security headers, upload content sniffing, PostgREST filter allow-list, `npm audit` clean, SQL tests for all of it
+
 ## Later (beyond the assignment)
-In PRD order of value:
-1. **WhatsApp delivery** (approved provider, templates, SMS fallback) for OTP, progress, unlock, expiry and win-back
-2. **Feedback & Google review prompt** after a stamped visit
-3. **QR table ordering:** menu, table sessions, staff order feed, printing
-4. **In-app payments:** Raast QR via a licensed aggregator, bill split, tax by payment method
-5. Urdu / Roman Urdu, birthday and referral rewards, FBR/PRA/SRB invoicing, POS export
+1. **WhatsApp go-live:** approved templates and a Business number (the code path exists; `WHATSAPP_DELIVERY_MODE=meta`), SMS fallback for OTP
+2. **In-app payments:** Raast QR / card via a licensed aggregator (today the payment method is recorded at the till), bill split
+3. **FBR / PRA real-time invoice reporting** (POS integration with each authority's API and QR on the invoice)
+4. Kitchen display screen and printer integration, multi-language menu items, modifiers (sizes, add-ons)
 
 ## 8. Open questions
 - Final product name and domain.

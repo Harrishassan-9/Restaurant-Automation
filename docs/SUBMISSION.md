@@ -8,7 +8,7 @@ Restaurants and cafés in Pakistan live on repeat customers but have no idea who
 
 **Regulars turns first-time diners into regulars.** The restaurant prints a QR. A guest scans it, enters their phone number (no app, no account) and gets a digital stamp card. At the till, the cashier types the guest's 4-digit code and the bill amount. The card fills a stamp live on the guest's phone. After *N* visits the reward unlocks, and the owner finally sees who comes back, who's one visit from a reward and who's slipping away.
 
-It is deliberately the **retention core** of the reference PRD. Ordering, payments and tax come later (see `docs/ROADMAP.md`), because loyalty delivers value on day one with no menu sync, kitchen workflow or POS integration.
+It started as the **retention core** of the reference PRD, because loyalty delivers value on day one with no POS integration. It now also covers the PRD's table side: an e-menu on every table QR, ordering from the phone, and sales tax invoices with the rate set by payment method.
 
 ## Try it in two minutes
 
@@ -17,6 +17,7 @@ It is deliberately the **retention core** of the reference PRD. Ordering, paymen
 | **Owner dashboard** | Sign in at `/login` with **demo@regulars.pk**. The code appears on screen (shared demo account). Restaurant: *Kahwa House*, 85 guests, 90 days of history. |
 | **Guest card** | Open the guest page from *QR poster* (or scan the QR). Enter **0300 9990001**: this guest is one stamp away from a reward. The code is shown on screen in demo mode. |
 | **Stamp a visit** | In the dashboard, *Stamp a visit* → type the guest's 4-digit code and a bill over Rs 800. Watch the guest's phone unlock the reward. |
+| **Order from a table** | Dashboard → *Tables & QR* → open Table 7 as a guest. Browse the menu, add items, verify your number and place the order. It appears on *Orders* with a chime; move it through the kitchen, take payment by card and download the tax invoice. The guest's phone follows each step. |
 | **Register your own** | `/register` → paywall → Stripe test card `4242 4242 4242 4242` → welcome → guided setup. Sign out mid-setup and sign back in: you resume on the same step. |
 
 ## The journeys
@@ -25,7 +26,7 @@ It is deliberately the **retention core** of the reference PRD. Ordering, paymen
 
 **Cashier.** Invited by email → opens the link → email code → lands on the stamp screen for their branch. Every stamp is tracked to a person.
 
-**Guest.** Scan → sees the reward *before* being asked for anything → phone + code → card with a 4-digit code → stamps arrive live. English and Urdu, 56px targets, one action per screen.
+**Guest.** Scan the table QR → the menu opens → order from the phone (verified number) and follow it from kitchen to table → the bill is stamped on their card when they pay. Or just join the card: reward shown *before* being asked for anything → phone + code → stamps arrive live. Birthday treat, referral link to share on WhatsApp, a quick rating after each visit (happy guests get a one-tap Google review button). English, Urdu or Roman Urdu; 56px targets; one action per screen.
 
 **Us (platform admin).** `/admin`: MRR and collected revenue, growth charts, every restaurant with its point of contact and performance, user management (admin access, suspend sign-in), CSV and PDF exports.
 
@@ -43,6 +44,10 @@ It is deliberately the **retention core** of the reference PRD. Ordering, paymen
 3. **Referral month free** for every owner who brings another restaurant (owners talk in WhatsApp groups).
 4. **Partners:** POS resellers and café equipment suppliers already visit every new café; pay them a first-month commission.
 5. **Proof content:** the analytics PDF is shareable. Publish anonymised "repeat rate before/after" stories from the first 10 cafés.
+
+## Security
+
+Least privilege end to end: Row Level Security on every table, **column-level grants** (a signed-in owner can't lift a suspension, exceed plan limits or rewrite guest counters even through the raw API), the anonymous role can read nothing but public pricing, and every multi-step write is a `SECURITY DEFINER` function that re-checks permissions. Guest orders are priced in the database from the menu, never from the browser. No string-built SQL anywhere; the one user-influenced PostgREST filter is allow-listed. Uploads are checked by content, not by declared type. CSP, HSTS, frame blocking and other security headers on every response. All of it is covered by SQL tests (`npm run db:test`).
 
 ## Built to last
 

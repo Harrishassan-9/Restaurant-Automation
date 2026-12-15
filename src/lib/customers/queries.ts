@@ -30,8 +30,9 @@ export function customersQuery(supabase: Client, orgId: string, filters: Custome
   const q = filters.q?.trim();
   if (q) {
     const digits = q.replace(/\D/g, "").replace(/^0+/, "").replace(/^92/, "");
-    // PostgREST `or` syntax: strip characters that would break the filter.
-    const name = q.replace(/[,()*%\\]/g, " ").trim();
+    // Allow-list for the PostgREST `or` filter: letters, digits, spaces, ' and -.
+    // Anything else (, ( ) . : * % " \) could change the filter's meaning.
+    const name = q.replace(/[^\p{L}\p{N} '-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60);
     const clauses = [name && `display_name.ilike.*${name}*`, digits.length >= 3 && `phone_e164.like.*${digits}*`].filter(Boolean);
     if (clauses.length) query = query.or(clauses.join(","));
   }

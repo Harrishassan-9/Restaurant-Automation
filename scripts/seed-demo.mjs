@@ -125,6 +125,7 @@ try {
   );
 
   // Menu
+  const menuItems = [];
   const menu = [
     ["Chai & Kahwa", "Brewed fresh all day", [["Karak chai", 25000, ["bestseller"]], ["Kashmiri chai", 35000, []], ["Green kahwa", 20000, ["sugar-free"]], ["Doodh patti", 22000, []]]],
     ["Breakfast", "Served until 1 pm", [["Halwa puri", 65000, ["bestseller"]], ["Paratha roll", 45000, []], ["Masala omelette", 40000, ["spicy"]]]],
@@ -136,10 +137,11 @@ try {
       [org.id, name, description, ci],
     );
     for (const [ii, [item, price, tags]] of items.entries()) {
-      await q(
-        `insert into public.menu_items (organization_id, category_id, name, price_minor, tags, is_featured, sort_order) values ($1, $2, $3, $4, $5, $6, $7)`,
+      const { rows: [row] } = await q(
+        `insert into public.menu_items (organization_id, category_id, name, price_minor, tags, is_featured, sort_order) values ($1, $2, $3, $4, $5, $6, $7) returning id`,
         [org.id, cat.id, item, price, tags, ci === 0 && ii === 0, ii],
       );
+      menuItems.push({ id: row.id, name: item, price });
     }
   }
 
@@ -261,6 +263,117 @@ try {
      select $1, 'diner', 'customer.blocked_by_plan_limit', 'branch', jsonb_build_object('branch_id', $2::text, 'limit', 0), now() - (g || ' days')::interval
      from generate_series(100, 104) g`,
     [org.id, branches[0].id],
+  );
+
+  // ---------------------------------------------------------------------------
+  // Iteration 4: tables, ordering + tax invoices, extra rewards, feedback, messages
+  // ---------------------------------------------------------------------------
+  // Demo tax settings (Islamabad, administered by FBR). Rates are illustrative.
+  const TAX = { cash: 1500, card: 500, service: 500 };
+  await q(
+    `update public.organizations set ordering_enabled = true, tax_authority = 'ict', ntn = '7654321-0', strn = 'ICT-12345',
+       tax_rate_cash_bps = $2, tax_rate_card_bps = $3, service_charge_bps = $4, invoice_prefix = 'KH' where id = $1`,
+    [org.id, TAX.cash, TAX.card, TAX.service],
+  );
+  await q(
+    `insert into public.reward_settings (organization_id, birthday_enabled, birthday_title, referral_enabled, referral_title)
+     values ($1, true, 'Free slice of cake on your birthday', true, 'Free kahwa for bringing a friend')`,
+    [org.id],
+  );
+
+  const tables = [];
+  for (const [bi, count] of [[0, 12], [1, 6]]) {
+    for (let n = 1; n <= count; n++) {
+      const { rows: [t] } = await q(
+        `insert into public.restaurant_tables (organization_id, branch_id, label, seats) values ($1, $2, $3, $4) returning id, public_code, branch_id`,
+        [org.id, branches[bi].id, String(n), n % 3 === 0 ? 6 : 4],
+      );
+      tables.push(t);
+    }
+  }
+
+  const { rows: members } = await q(`select id, diner_id from public.customers where organization_id = $1 order by created_at`, [org.id]);
+  const roundHalfUp = (x) => Math.round(x);
+  let orderSeq = 0;
+  let invoiceSeq = 0;
+  const methods = ["cash", "card", "card", "raast", "easypaisa", "cash"];
+  const makeOrder = async (minutesAgo, status) => {
+    const table = pick(tables.filter((t) => t.branch_id === branches[0].id));
+    const guest = pick(members);
+    const lines = Array.from({ length: between(1, 3) }, () => ({ item: pick(menuItems), qty: between(1, 3) }));
+    const subtotal = lines.reduce((s, l) => s + l.item.price * l.qty, 0);
+    const method = status === "closed" ? pick(methods) : null;
+    const rate = method === null || method === "cash" ? TAX.cash : TAX.card;
+    const service = roundHalfUp((subtotal * TAX.service) / 10000);
+    const tax = status === "closed" ? roundHalfUp(((subtotal + service) * rate) / 10000) : roundHalfUp(((subtotal + service) * TAX.cash) / 10000);
+    const created = new Date(NOW - minutesAgo * 60_000);
+    orderSeq++;
+    const invoiceNo = status === "closed" ? `KH-${String(++invoiceSeq).padStart(6, "0")}` : null;
+    const { rows: [o] } = await q(
+      `insert into public.orders (organization_id, branch_id, table_id, customer_id, diner_id, number, status, subtotal_minor, service_minor, tax_minor,
+         total_minor, tax_rate_bps, payment_method, invoice_no, status_changed_at, closed_at, closed_by, created_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $15) returning id`,
+      [org.id, branches[0].id, table.id, guest.id, guest.diner_id, orderSeq, status, subtotal, service, tax, subtotal + service + tax,
+       status === "closed" ? rate : TAX.cash, method, invoiceNo, created, status === "closed" ? new Date(created.getTime() + 40 * 60_000) : null,
+       status === "closed" ? ownerId : null],
+    );
+    for (const l of lines) {
+      await q(
+        `insert into public.order_items (organization_id, order_id, menu_item_id, name, unit_price_minor, quantity, line_total_minor) values ($1, $2, $3, $4, $5, $6, $7)`,
+        [org.id, o.id, l.item.id, l.item.name, l.item.price, l.qty, l.item.price * l.qty],
+      );
+    }
+  };
+  // Closed orders over the last 10 days (oldest first so invoice numbers follow time), then a live board.
+  const pastMinutes = Array.from({ length: 30 }, () => between(90, 10 * 24 * 60)).sort((a, b) => b - a);
+  for (const m of pastMinutes) await makeOrder(m, "closed");
+  await makeOrder(25, "served");
+  await makeOrder(12, "accepted");
+  await makeOrder(3, "placed");
+  await q(`update public.organizations set order_seq = $2, invoice_seq = $3 where id = $1`, [org.id, orderSeq, invoiceSeq]);
+
+  // Birthdays for about a third of guests (not the demo guest, so the prompt shows on their card).
+  await q(
+    `update public.customers set birthday = make_date(2000, 1 + floor(random() * 12)::int, 1 + floor(random() * 28)::int)
+     where organization_id = $1 and phone_e164 <> $2 and random() < 0.35`,
+    [org.id, PHONE(1)],
+  );
+
+  // A few qualified referrals.
+  await q(
+    `insert into public.referrals (organization_id, referrer_customer_id, referee_customer_id, status, created_at, qualified_at)
+     select $1, r.id, e.id, 'qualified', e.created_at, e.created_at + interval '2 days'
+     from (select id, row_number() over (order by counted_visits desc) n from public.customers where organization_id = $1 limit 4) r
+     join (select id, created_at, row_number() over (order by created_at desc) n from public.customers
+           where organization_id = $1 and counted_visits > 0 and phone_e164 <> $2 limit 4) e on e.n = r.n
+     where r.id <> e.id`,
+    [org.id, PHONE(1)],
+  );
+
+  // Feedback on recent visits (mostly happy, a few honest ones).
+  const comments = ["Best karak in F-7!", "Quick service, will come back.", "Halwa puri was amazing.", "A bit slow at lunch.", null, null, "Loved the kahwa.", null];
+  const { rows: recentVisits } = await q(
+    `select distinct on (customer_id) id, branch_id, customer_id from public.visits
+     where organization_id = $1 and created_at > now() - interval '20 days' and voided_at is null
+     order by customer_id, created_at desc`,
+    [org.id],
+  );
+  for (const v of recentVisits.slice(0, 40)) {
+    const r = rand();
+    const rating = r < 0.55 ? 5 : r < 0.85 ? 4 : r < 0.95 ? 3 : 2;
+    await q(
+      `insert into public.feedback (organization_id, branch_id, customer_id, visit_id, rating, comment, created_at)
+       select $1, $2, $3, $4, $5, $6, created_at + interval '30 minutes' from public.visits where id = $4`,
+      [org.id, v.branch_id, v.customer_id, v.id, rating, rating <= 3 ? pick(["A bit slow at lunch.", "Tea was cold today."]) : pick(comments)],
+    );
+  }
+
+  // A past win-back campaign in the outbox (demo mode: recorded, not sent).
+  await q(
+    `insert into public.messages (organization_id, customer_id, phone_e164, kind, body, status, created_by, created_at)
+     select $1, id, phone_e164, 'winback', 'Assalam o alaikum! We miss you at Kahwa House. Your stamp card is waiting, come back this week.', 'dev', $2, now() - interval '9 days'
+     from public.customers where organization_id = $1 and marketing_opt_in and last_visit_at < now() - interval '40 days' limit 8`,
+    [org.id, ownerId],
   );
 
   await q("commit");

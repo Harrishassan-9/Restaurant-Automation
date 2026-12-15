@@ -6,13 +6,17 @@ import {
   CreditCard,
   Gift,
   BarChart3,
+  ClipboardList,
   LayoutDashboard,
   MapPin,
+  MessageCircle,
+  MessageSquareQuote,
   LogOut,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Printer,
   QrCode,
   Settings,
   Sparkles,
@@ -98,20 +102,43 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const items: NavItem[] = [
-    { href: base, label: "Overview", icon: LayoutDashboard, show: true },
-    { href: `${base}/stamp`, label: "Stamp a visit", icon: Stamp, show: true },
-    { href: `${base}/customers`, label: "Customers", icon: Users, show: true },
-    { href: `${base}/analytics`, label: "Analytics", icon: BarChart3, show: can.exportCustomers },
-    { href: `${base}/menu`, label: "Menu", icon: UtensilsCrossed, show: true },
-    { href: `${base}/setup`, label: "Loyalty card", icon: Gift, show: can.manageProgram },
-    { href: `${base}/qr`, label: "QR poster", icon: QrCode, show: true },
-    { href: `${base}/team`, label: "Team", icon: UserCog, show: can.manageTeam },
-    { href: `${base}/branches`, label: "Branches", icon: MapPin, show: can.manageBranches },
-    { href: `${base}/billing`, label: "Plan & billing", icon: CreditCard, show: can.manageBilling },
-    { href: `${base}/settings`, label: "Account & settings", icon: Settings, show: true },
+  const groups: { label: string | null; items: NavItem[] }[] = [
+    {
+      label: null,
+      items: [
+        { href: base, label: "Overview", icon: LayoutDashboard, show: true },
+        { href: `${base}/orders`, label: "Orders", icon: ClipboardList, show: true },
+        { href: `${base}/stamp`, label: "Stamp a visit", icon: Stamp, show: true },
+      ],
+    },
+    {
+      label: "Guests",
+      items: [
+        { href: `${base}/customers`, label: "Customers", icon: Users, show: true },
+        { href: `${base}/analytics`, label: "Analytics", icon: BarChart3, show: can.exportCustomers },
+        { href: `${base}/feedback`, label: "Feedback", icon: MessageSquareQuote, show: can.exportCustomers },
+        { href: `${base}/messages`, label: "WhatsApp", icon: MessageCircle, show: can.exportCustomers },
+      ],
+    },
+    {
+      label: "Restaurant",
+      items: [
+        { href: `${base}/menu`, label: "Menu", icon: UtensilsCrossed, show: true },
+        { href: `${base}/tables`, label: "Tables & QR", icon: QrCode, show: can.manageTeam },
+        { href: `${base}/setup`, label: "Loyalty card", icon: Gift, show: can.manageProgram },
+        { href: `${base}/qr`, label: "QR poster", icon: Printer, show: true },
+        { href: `${base}/team`, label: "Team", icon: UserCog, show: can.manageTeam },
+        { href: `${base}/branches`, label: "Branches", icon: MapPin, show: can.manageBranches },
+      ],
+    },
+    {
+      label: "Account",
+      items: [
+        { href: `${base}/billing`, label: "Plan & billing", icon: CreditCard, show: can.manageBilling },
+        { href: `${base}/settings`, label: "Account & settings", icon: Settings, show: true },
+      ],
+    },
   ];
-  const visible = items.filter((i) => i.show);
   const isActive = (href: string) => (href === base ? pathname === base : pathname.startsWith(href));
   const isLive = usage.plan === "pro";
 
@@ -214,28 +241,44 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
       </DropdownMenu>
     ) : null;
 
+  const link = ({ href, label, icon: Icon }: NavItem, compact: boolean, onNavigate?: () => void) => {
+    const active = isActive(href);
+    return (
+      <Tooltip key={href} content={label} disabled={!compact}>
+        <Link
+          href={href}
+          onClick={onNavigate}
+          aria-current={active ? "page" : undefined}
+          aria-label={compact ? label : undefined}
+          className={cn(
+            "group relative flex h-9 items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors duration-150",
+            compact && "justify-center px-0",
+            active ? "bg-surface-2 text-ink" : "text-muted hover:bg-surface-2/60 hover:text-ink",
+          )}
+        >
+          {active && <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand" />}
+          <Icon className={cn("size-[18px] shrink-0", active ? "text-brand" : "text-subtle group-hover:text-muted")} />
+          {!compact && <span className="truncate">{label}</span>}
+        </Link>
+      </Tooltip>
+    );
+  };
+
   const nav = (compact: boolean, onNavigate?: () => void) => (
-    <nav className="grid gap-0.5">
-      {visible.map(({ href, label, icon: Icon }) => {
-        const active = isActive(href);
+    <nav className="grid gap-3">
+      {groups.map((g, i) => {
+        const shown = g.items.filter((it) => it.show);
+        if (!shown.length) return null;
         return (
-          <Tooltip key={href} content={label} disabled={!compact}>
-            <Link
-              href={href}
-              onClick={onNavigate}
-              aria-current={active ? "page" : undefined}
-              aria-label={compact ? label : undefined}
-              className={cn(
-                "group relative flex h-9 items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors duration-150",
-                compact && "justify-center px-0",
-                active ? "bg-surface-2 text-ink" : "text-muted hover:bg-surface-2/60 hover:text-ink",
-              )}
-            >
-              {active && <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand" />}
-              <Icon className={cn("size-[18px] shrink-0", active ? "text-brand" : "text-subtle group-hover:text-muted")} />
-              {!compact && <span className="truncate">{label}</span>}
-            </Link>
-          </Tooltip>
+          <div key={g.label ?? i} className="grid gap-0.5">
+            {g.label &&
+              (compact ? (
+                <span aria-hidden="true" className="mx-auto my-1 h-px w-6 bg-line" />
+              ) : (
+                <p className="px-3 pb-1 pt-1 text-xs font-medium text-subtle">{g.label}</p>
+              ))}
+            {shown.map((it) => link(it, compact, onNavigate))}
+          </div>
         );
       })}
     </nav>

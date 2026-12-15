@@ -24,6 +24,7 @@ export interface BranchRow {
   address: string;
   city: string;
   googleMapsUrl: string;
+  googleReviewUrl: string;
   isActive: boolean;
   visits30d: number;
   isCurrent: boolean;
@@ -166,6 +167,7 @@ function BranchForm({
     address: branch?.address ?? "",
     city: (branch?.city as BranchInput["city"]) || "Lahore",
     googleMapsUrl: branch?.googleMapsUrl ?? "",
+    googleReviewUrl: branch?.googleReviewUrl ?? "",
   });
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
@@ -204,7 +206,7 @@ function BranchForm({
       className="grid gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        setTouched({ name: true, address: true, city: true, googleMapsUrl: true });
+        setTouched({ name: true, address: true, city: true, googleMapsUrl: true, googleReviewUrl: true });
         if (parsed.success) save();
       }}
     >
@@ -247,6 +249,22 @@ function BranchForm({
           value={values.googleMapsUrl}
           onChange={(e) => set("googleMapsUrl", e.target.value)}
           onBlur={() => setTouched((t) => ({ ...t, googleMapsUrl: true }))}
+        />
+      </Field>
+      <Field
+        label="Google review link"
+        htmlFor="b-review"
+        optional
+        error={errorFor("googleReviewUrl")}
+        hint="Google Business Profile → Ask for reviews → copy link. Happy guests get a one-tap review button."
+      >
+        <Input
+          {...fieldAria("b-review", errorFor("googleReviewUrl"), true)}
+          type="url"
+          placeholder="https://g.page/r/…/review"
+          value={values.googleReviewUrl}
+          onChange={(e) => set("googleReviewUrl", e.target.value)}
+          onBlur={() => setTouched((t) => ({ ...t, googleReviewUrl: true }))}
         />
       </Field>
       {error && <Notice>{error}</Notice>}
