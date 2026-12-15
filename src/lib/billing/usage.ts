@@ -10,6 +10,8 @@ export interface PlanUsage {
   planName: string;
   members: number;
   memberLimit: number | null;
+  /** Active branches allowed (null = unlimited). */
+  branchLimit: number | null;
   /** Guests turned away by the member cap in the last 30 days. */
   blockedJoins: number;
   priceMinor: number;
@@ -24,7 +26,7 @@ export const getPlanUsage = cache(async (organizationId: string): Promise<PlanUs
   const [sub, members, blocked] = await Promise.all([
     supabase
       .from("subscriptions")
-      .select("plan, plans(name, max_loyalty_members, price_minor, currency)")
+      .select("plan, plans(name, max_loyalty_members, max_branches, price_minor, currency)")
       .eq("organization_id", organizationId)
       .single(),
     supabase.from("customers").select("id", { count: "exact", head: true }).eq("organization_id", organizationId),
@@ -46,6 +48,7 @@ export const getPlanUsage = cache(async (organizationId: string): Promise<PlanUs
     planName: sub.data.plans?.name ?? "Starter",
     members: members.count ?? 0,
     memberLimit: sub.data.plans?.max_loyalty_members ?? null,
+    branchLimit: sub.data.plans?.max_branches ?? null,
     blockedJoins: blocked.count ?? 0,
     priceMinor: sub.data.plans?.price_minor ?? 0,
     currency: sub.data.plans?.currency ?? "USD",

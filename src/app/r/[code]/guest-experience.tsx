@@ -277,9 +277,12 @@ function JoinFlow({
               placeholder="300 1234567"
               value={phone}
               onChange={(e) => {
-                setPhone(e.target.value.replace(/[^\d\s]/g, ""));
+                const clean = e.target.value.replace(/[^\d\s]/g, "");
+                if (clean !== e.target.value) toast.warning(t.digitsOnly, { id: "digits-only", duration: 1800 });
+                setPhone(clean);
                 setError(null);
               }}
+              maxLength={13}
               aria-invalid={!!error || undefined}
               aria-describedby="phone-hint"
               className="h-full min-w-0 flex-1 bg-transparent px-4 text-xl tracking-wide outline-none placeholder:text-subtle"

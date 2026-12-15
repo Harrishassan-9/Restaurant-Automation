@@ -12,7 +12,9 @@ import { completeSignIn, startSignIn, type CodeSent } from "../actions";
 import { CodeStep } from "../code-step";
 
 export function LoginForm() {
-  const next = useSearchParams().get("next") ?? undefined;
+  const searchParams = useSearchParams();
+  const next = searchParams.get("next") ?? undefined;
+  const linkError = searchParams.get("error");
   const [email, setEmail] = useState("");
   const [error, setError] = useState<{ message: string; code?: string } | null>(null);
   const [sent, setSent] = useState<CodeSent | null>(null);
@@ -21,7 +23,7 @@ export function LoginForm() {
   const sendCode = () =>
     startTransition(async () => {
       setError(null);
-      const result = await startSignIn({ email });
+      const result = await startSignIn({ email, next });
       if (result.ok) setSent(result.data);
       else setError({ message: result.error, code: result.code });
     });
@@ -33,7 +35,7 @@ export function LoginForm() {
         title="Check your inbox"
         submitLabel="Sign in"
         onSubmit={(code) => completeSignIn({ email: sent.email, code, next })}
-        onResend={() => startSignIn({ email: sent.email })}
+        onResend={() => startSignIn({ email: sent.email, next })}
         onBack={() => setSent(null)}
       />
     );
@@ -43,6 +45,12 @@ export function LoginForm() {
     <div>
       <h1 className="text-2xl font-semibold tracking-tight">Sign in to your restaurant</h1>
       <p className="mt-2 text-sm text-muted">Enter your work email and we&apos;ll send you a sign-in code.</p>
+
+      {(linkError === "link_expired" || linkError === "link_invalid") && (
+        <Notice tone="warning" className="mt-6">
+          That sign-in link has expired or was already used. Enter your email for a fresh code.
+        </Notice>
+      )}
 
       <form
         noValidate

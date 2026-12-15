@@ -1,6 +1,7 @@
 import "server-only";
 import { sendEmail } from "@/lib/email/send";
 import { signInCodeEmail } from "@/lib/email/templates";
+import { publicEnv } from "@/lib/env";
 import { serverEnv } from "@/lib/env.server";
 import { createLogger, type Logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -14,6 +15,9 @@ const LIMITS = {
   sendsPerIp: { count: 20, minutes: 60 },
   failuresPerEmail: { count: 8, minutes: 15 },
 } as const;
+
+/** Supabase Auth email OTP lifetime (Auth settings → Email OTP expiration). */
+const CODE_TTL_MINUTES = 60;
 
 export class RateLimitError extends Error {
   constructor(message: string) {
@@ -61,14 +65,16 @@ export async function findAccountByEmail(email: string) {
 
 /**
  * Generates a one-time code with Supabase Auth (creating the user on first
- * use) and delivers it. Returns the code only in dev delivery mode, so the UI
- * can show it for demos without an email provider.
+ * use) and delivers it with a one-click fallback link. Returns the code only
+ * in dev delivery mode or for the shared demo account, so the UI can show it.
  */
 export async function sendEmailCode(params: {
   email: string;
   purpose: OtpPurpose;
   ip: string | null;
   restaurantName?: string;
+  /** Where the one-click fallback link in the email lands after signing in. */
+  next?: string;
   logger?: Logger;
 }): Promise<{ codeLength: number; devCode?: string }> {
   const l = params.logger ?? log;
@@ -94,14 +100,37 @@ export async function sendEmailCode(params: {
 
   await recordEvent(email, ip, "send", purpose);
 
-  const { delivered } = await sendEmail(signInCodeEmail({ to: email, code, purpose, restaurantName: params.restaurantName }));
-  const devMode = serverEnv().EMAIL_DELIVERY_MODE === "dev";
-  if (!delivered && devMode) {
-    // Intentionally visible in the terminal for local development and demos.
-    console.log(`\n  ✉  Email code for ${email}: \x1b[1m${code}\x1b[0m\n`);
+  const env = serverEnv();
+  const appUrl = publicEnv().NEXT_PUBLIC_APP_URL;
+  const link = new URL("/auth/confirm", appUrl);
+  link.searchParams.set("token_hash", data.properties.hashed_token);
+  link.searchParams.set("next", params.next ?? (purpose === "register" ? "/onboarding/restaurant" : "/app"));
+
+  // The shared reviewer account has no real inbox: its code is shown on screen.
+  const isDemoAccount = !!env.DEMO_ACCOUNT_EMAIL && env.DEMO_ACCOUNT_EMAIL.toLowerCase() === email.toLowerCase();
+  const showCode = env.EMAIL_DELIVERY_MODE === "dev" || isDemoAccount;
+
+  if (!isDemoAccount) {
+    const { delivered } = await sendEmail(
+      signInCodeEmail({
+        to: email,
+        code,
+        purpose,
+        restaurantName: params.restaurantName,
+        link: link.toString(),
+        appUrl,
+        expiresInMinutes: CODE_TTL_MINUTES,
+      }),
+    );
+    if (!delivered && showCode) {
+      // Intentionally visible in the terminal for local development and demos.
+      console.log(`\n  ✉  Email code for ${email}: \x1b[1m${code}\x1b[0m\n`);
+    }
+  } else {
+    l.info("demo account sign-in, code shown on screen", { email });
   }
 
-  return { codeLength: code.length, ...(devMode && { devCode: code }) };
+  return { codeLength: code.length, ...(showCode && { devCode: code }) };
 }
 
 export async function assertCanVerify(email: string) {

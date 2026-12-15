@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/spinner";
 import { requireRestaurant } from "@/lib/auth/session";
-import { stripe, syncSubscription } from "@/lib/billing/stripe";
+import { confirmCheckoutSession } from "@/lib/billing/stripe";
 import { getPlanUsage } from "@/lib/billing/usage";
 import { createLogger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
@@ -33,22 +33,11 @@ async function BillingContent({
   const ctx = await requireRestaurant(org);
   if (!ctx.can.manageBilling) notFound();
 
-  // Returning from Checkout: confirm the session directly so the upgrade shows
-  // instantly even if the webhook is delayed (or unreachable in local dev).
   const sessionId = typeof sp.session_id === "string" ? sp.session_id : null;
-  if (sp.checkout === "success" && sessionId?.startsWith("cs_")) {
-    try {
-      const session = await stripe().checkout.sessions.retrieve(sessionId, { expand: ["subscription"] });
-      if (session.client_reference_id === ctx.restaurant.organization_id && session.subscription && typeof session.subscription !== "string") {
-        await syncSubscription(session.subscription, "checkout.return");
-      }
-    } catch (err) {
-      log.error("could not confirm checkout session", { sessionId, error: err });
-    }
-  }
+  if (sp.checkout === "success" && sessionId) await confirmCheckoutSession(sessionId, ctx.restaurant.organization_id, "checkout.return");
 
   const supabase = await createClient();
-  const [usage, sub, plans] = await Promise.all([
+  const [usage, sub, plans, invoices] = await Promise.all([
     getPlanUsage(ctx.restaurant.organization_id),
     supabase
       .from("subscriptions")
@@ -56,7 +45,14 @@ async function BillingContent({
       .eq("organization_id", ctx.restaurant.organization_id)
       .single(),
     supabase.from("plans").select("tier, name, tagline, price_minor, currency, max_loyalty_members, max_branches, features").order("sort_order"),
+    supabase
+      .from("invoices")
+      .select("id, number, status, amount_paid_minor, amount_due_minor, currency, period_start, period_end, paid_at, hosted_invoice_url, invoice_pdf, created_at")
+      .eq("organization_id", ctx.restaurant.organization_id)
+      .order("created_at", { ascending: false })
+      .limit(24),
   ]);
+  if (invoices.error) log.error("could not load invoices", { error: invoices.error });
 
   return (
     <BillingView
@@ -64,6 +60,7 @@ async function BillingContent({
       usage={usage}
       subscription={sub.data!}
       plans={plans.data ?? []}
+      invoices={invoices.data ?? []}
       checkout={sp.checkout === "success" ? "success" : sp.checkout === "cancelled" ? "cancelled" : null}
     />
   );

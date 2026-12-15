@@ -75,3 +75,56 @@ export async function resolveMessage(id: string): Promise<ActionResult<null>> {
   revalidatePath("/admin/messages");
   return ok(null);
 }
+
+async function auditUser(actorId: string, action: string, userId: string, values: Record<string, Json>) {
+  await createAdminClient().from("audit_logs").insert({
+    organization_id: null,
+    actor_user_id: actorId,
+    actor_type: "platform_admin",
+    action,
+    entity_type: "user",
+    entity_id: userId,
+    new_values: values,
+  });
+}
+
+/** Grant or revoke access to this console. You can't remove your own access. */
+export async function setPlatformAdmin(userId: string, grant: boolean): Promise<ActionResult<null>> {
+  const admin = await requirePlatformAdmin();
+  const l = log.child({ action: "set_platform_admin", userId, grant, adminId: admin.id, requestId: await getRequestId() });
+  if (!uuid.safeParse(userId).success) return fail("Invalid user");
+  if (userId === admin.id && !grant) return fail("You can't remove your own admin access.");
+
+  const db = createAdminClient();
+  const { error } = grant
+    ? await db.from("platform_admins").upsert({ user_id: userId, note: `granted by ${admin.email}` })
+    : await db.from("platform_admins").delete().eq("user_id", userId);
+  if (error) {
+    l.error("could not change admin access", { error });
+    return fail("Couldn't change admin access.");
+  }
+  await auditUser(admin.id, grant ? "admin.access.granted" : "admin.access.revoked", userId, { grant });
+  l.info("admin access changed");
+  revalidatePath("/admin/users");
+  return ok(null);
+}
+
+/** Blocks (or restores) sign-in for a restaurant user. Their data is untouched. */
+export async function setUserSuspended(userId: string, suspended: boolean): Promise<ActionResult<null>> {
+  const admin = await requirePlatformAdmin();
+  const l = log.child({ action: "set_user_suspended", userId, suspended, adminId: admin.id, requestId: await getRequestId() });
+  if (!uuid.safeParse(userId).success) return fail("Invalid user");
+  if (userId === admin.id) return fail("You can't suspend your own account.");
+
+  const done = l.time("auth.admin.updateUserById");
+  // ~100 years is Supabase's way to say "until lifted".
+  const { error } = await createAdminClient().auth.admin.updateUserById(userId, { ban_duration: suspended ? "876000h" : "none" });
+  if (error) {
+    l.error("could not change sign-in access", { error });
+    return fail("Couldn't update the user.");
+  }
+  done();
+  await auditUser(admin.id, suspended ? "admin.user.suspended" : "admin.user.restored", userId, { suspended });
+  revalidatePath("/admin/users");
+  return ok(null);
+}

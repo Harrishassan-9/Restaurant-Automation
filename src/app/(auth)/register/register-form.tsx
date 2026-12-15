@@ -5,6 +5,8 @@ import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, fieldAria } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
+import { normalizePkMobile } from "@/lib/phone";
 import { Notice } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { CITIES, type RegisterInput } from "@/lib/validation/auth";
@@ -22,6 +24,17 @@ export function RegisterForm() {
   const [formError, setFormError] = useState<{ message: string; code?: string } | null>(null);
   const [sent, setSent] = useState<CodeSent | null>(null);
   const [pending, startTransition] = useTransition();
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const blur = (key: string) => () => setTouched((t) => ({ ...t, [key]: true }));
+
+  // Live checks once a field has been left; server errors still win.
+  const phone = (values.phone ?? "").trim();
+  const phoneValid = !!phone && !!normalizePkMobile(phone);
+  const emailValid = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(values.email.trim());
+  const live = {
+    phone: touched.phone && phone && !phoneValid ? "Enter a Pakistani mobile number, e.g. 0300 1234567" : undefined,
+    email: touched.email && values.email.trim() && !emailValid ? "That doesn't look like an email address" : undefined,
+  };
 
   const set = (key: keyof RegisterInput) => (value: string) => {
     setValues((v) => ({ ...v, [key]: value }));
@@ -73,6 +86,7 @@ export function RegisterForm() {
             value={values.restaurantName}
             onChange={(e) => set("restaurantName")(e.target.value)}
             placeholder="e.g. Chai & Co."
+            maxLength={80}
             autoComplete="organization"
             autoFocus
           />
@@ -95,26 +109,28 @@ export function RegisterForm() {
             {...fieldAria("fullName", errors.fullName)}
             value={values.fullName}
             onChange={(e) => set("fullName")(e.target.value)}
-            placeholder="Ayesha Khan"
+            placeholder="e.g. Ayesha Khan"
+            maxLength={120}
             autoComplete="name"
           />
         </Field>
-        <Field label="Mobile number" htmlFor="phone" optional error={errors.phone}>
-          <Input
-            {...fieldAria("phone", errors.phone)}
-            type="tel"
-            inputMode="tel"
+        <Field label="Mobile number" htmlFor="phone" optional error={errors.phone ?? live.phone} success={phoneValid ? "Looks good" : undefined}>
+          <NumericInput
+            {...fieldAria("phone", errors.phone ?? live.phone)}
+            kind="phone"
+            maxLength={16}
             value={values.phone ?? ""}
-            onChange={(e) => set("phone")(e.target.value)}
+            onValueChange={set("phone")}
+            onBlur={blur("phone")}
             placeholder="0300 1234567"
-            autoComplete="tel"
           />
         </Field>
         </div>
 
-        <Field label="Work email" htmlFor="email" error={errors.email} hint="We'll email you a code. No passwords.">
+        <Field label="Work email" htmlFor="email" error={errors.email ?? live.email} hint="We'll email you a code. No passwords.">
           <Input
-            {...fieldAria("email", errors.email, true)}
+            {...fieldAria("email", errors.email ?? live.email, true)}
+            onBlur={blur("email")}
             type="email"
             value={values.email}
             onChange={(e) => set("email")(e.target.value)}

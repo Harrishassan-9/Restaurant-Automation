@@ -32,3 +32,8 @@ export function formatRelativeDays(iso: string): string {
 export function pluralize(count: number, one: string, many = `${one}s`) {
   return `${count} ${count === 1 ? one : many}`;
 }
+
+/** ISO timestamp `days` ago (query bounds; not for rendering). */
+export function isoDaysAgo(days: number): string {
+  return new Date(Date.now() - days * 86_400_000).toISOString();
+}

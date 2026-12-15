@@ -74,3 +74,19 @@ export async function getOverview(orgId: string): Promise<OverviewStats> {
     recentVisits: (recent.data ?? []) as OverviewStats["recentVisits"],
   };
 }
+
+export interface AlmostThere {
+  total: number;
+  rows: { customer_id: string; phone_e164: string; display_name: string | null; stamps: number; visits_required: number }[];
+}
+
+/** Guests exactly one stamp from a reward (paywall moment: "nudge them on WhatsApp"). */
+export async function getAlmostThere(orgId: string, limit = 5): Promise<AlmostThere> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("almost_there", { p_org: orgId, p_limit: limit });
+  if (error) {
+    log.error("almost_there failed", { orgId, error });
+    return { total: 0, rows: [] };
+  }
+  return { total: Number(data?.[0]?.total_count ?? 0), rows: data ?? [] };
+}

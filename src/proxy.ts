@@ -5,7 +5,7 @@ import { updateSession } from "@/lib/supabase/proxy";
 const log = createLogger("proxy");
 
 /** Routes that need a signed-in restaurant user. */
-const PROTECTED_PREFIXES = ["/app", "/onboarding", "/admin"];
+const PROTECTED_PREFIXES = ["/app", "/onboarding", "/start", "/admin"];
 /** Sign-in pages a signed-in user should skip. */
 const AUTH_PAGES = ["/login"];
 

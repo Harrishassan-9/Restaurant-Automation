@@ -5,7 +5,9 @@ import {
   ChevronsUpDown,
   CreditCard,
   Gift,
+  BarChart3,
   LayoutDashboard,
+  MapPin,
   LogOut,
   Menu,
   PanelLeftClose,
@@ -15,13 +17,15 @@ import {
   Settings,
   Sparkles,
   Stamp,
+  UserCog,
+  UtensilsCrossed,
   Users,
   X,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { signOut } from "@/app/(auth)/actions";
 import { LogoMark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
@@ -34,10 +38,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/misc";
+import { toast } from "@/components/ui/toaster";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import type { PlanUsage } from "@/lib/billing/usage";
 import { SIDEBAR_COOKIE } from "@/lib/ui-prefs";
 import { cn, initials } from "@/lib/utils";
+import { setActiveBranch } from "./actions";
 
 interface NavItem {
   href: string;
@@ -51,13 +57,17 @@ export interface SidebarViewProps {
   restaurant: { name: string; role: string; plan: string };
   restaurants: { slug: string; name: string; role: string }[];
   user: { email: string };
+  branches: { id: string; name: string }[];
+  activeBranchId: string;
   usage: PlanUsage;
-  can: { manageProgram: boolean; manageBilling: boolean; manageTeam: boolean; voidVisits: boolean };
+  can: { manageProgram: boolean; manageBilling: boolean; manageTeam: boolean; manageBranches: boolean; exportCustomers: boolean };
   initialCollapsed: boolean;
 }
 
-export function SidebarView({ slug, restaurant, restaurants, user, usage, can, initialCollapsed }: SidebarViewProps) {
+export function SidebarView({ slug, restaurant, restaurants, user, branches, activeBranchId, usage, can, initialCollapsed }: SidebarViewProps) {
   const pathname = usePathname();
+  const [switching, startSwitch] = useTransition();
+  const activeBranch = branches.find((b) => b.id === activeBranchId) ?? branches[0];
   const base = `/app/${slug}`;
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -92,8 +102,12 @@ export function SidebarView({ slug, restaurant, restaurants, user, usage, can, i
     { href: base, label: "Overview", icon: LayoutDashboard, show: true },
     { href: `${base}/stamp`, label: "Stamp a visit", icon: Stamp, show: true },
     { href: `${base}/customers`, label: "Customers", icon: Users, show: true },
+    { href: `${base}/analytics`, label: "Analytics", icon: BarChart3, show: can.exportCustomers },
+    { href: `${base}/menu`, label: "Menu", icon: UtensilsCrossed, show: true },
     { href: `${base}/setup`, label: "Loyalty card", icon: Gift, show: can.manageProgram },
     { href: `${base}/qr`, label: "QR poster", icon: QrCode, show: true },
+    { href: `${base}/team`, label: "Team", icon: UserCog, show: can.manageTeam },
+    { href: `${base}/branches`, label: "Branches", icon: MapPin, show: can.manageBranches },
     { href: `${base}/billing`, label: "Plan & billing", icon: CreditCard, show: can.manageBilling },
     { href: `${base}/settings`, label: "Account & settings", icon: Settings, show: true },
   ];
@@ -145,6 +159,60 @@ export function SidebarView({ slug, restaurant, restaurants, user, usage, can, i
       </DropdownMenuContent>
     </DropdownMenu>
   );
+
+  // Only all-branch users with more than one branch need to pick where they are.
+  const branchSwitcher = (compact: boolean) =>
+    branches.length > 1 && activeBranch ? (
+      <DropdownMenu>
+        <Tooltip content={`Branch: ${activeBranch.name}`} disabled={!compact}>
+          <DropdownMenuTrigger
+            disabled={switching}
+            className={cn(
+              "mb-2 flex h-9 w-full items-center gap-2.5 rounded-md border border-line bg-canvas px-2.5 text-left text-[13px] outline-none transition-colors hover:border-line-strong data-[state=open]:border-brand disabled:opacity-60",
+              compact && "justify-center px-0",
+            )}
+          >
+            <MapPin className="size-4 shrink-0 text-brand" />
+            {!compact && (
+              <>
+                <span className="min-w-0 flex-1 truncate font-medium">{activeBranch.name}</span>
+                <ChevronsUpDown className="size-3.5 text-subtle" />
+              </>
+            )}
+          </DropdownMenuTrigger>
+        </Tooltip>
+        <DropdownMenuContent align="start" side={compact ? "right" : "bottom"} className="w-60">
+          <DropdownMenuLabel>Working at</DropdownMenuLabel>
+          {branches.map((b) => (
+            <DropdownMenuItem
+              key={b.id}
+              onSelect={() =>
+                b.id !== activeBranch.id &&
+                startSwitch(async () => {
+                  const res = await setActiveBranch(slug, b.id);
+                  if (res.ok) toast.success(`Switched to ${b.name}`);
+                  else toast.error(res.error);
+                })
+              }
+            >
+              <MapPin />
+              <span className="flex-1 truncate">{b.name}</span>
+              {b.id === activeBranch.id && <Check className="!text-brand" />}
+            </DropdownMenuItem>
+          ))}
+          {can.manageBranches && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem asChild>
+                <Link href={`${base}/branches`}>
+                  <Settings /> Manage branches
+                </Link>
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    ) : null;
 
   const nav = (compact: boolean, onNavigate?: () => void) => (
     <nav className="grid gap-0.5">
@@ -252,6 +320,7 @@ export function SidebarView({ slug, restaurant, restaurants, user, usage, can, i
         </header>
         {mobileOpen && (
           <div className="absolute inset-x-0 top-14 max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-b border-line bg-surface p-3 shadow-pop animate-[fade-up_0.18s_var(--ease-out-soft)]">
+            {branchSwitcher(false)}
             {nav(false, () => setMobileOpen(false))}
             <div className="mt-3 grid gap-2 border-t border-line pt-3">
               {planCard(false)}
@@ -273,7 +342,10 @@ export function SidebarView({ slug, restaurant, restaurants, user, usage, can, i
           <div className={cn("min-w-0", collapsed ? "w-full" : "flex-1")}>{switcher(collapsed)}</div>
         </div>
 
-        <div className="flex-1 overflow-y-auto overflow-x-hidden p-3">{nav(collapsed)}</div>
+        <div className="flex-1 overflow-y-auto overflow-x-hidden p-3">
+          {branchSwitcher(collapsed)}
+          {nav(collapsed)}
+        </div>
 
         <div className="grid gap-2 border-t border-line p-3">
           {planCard(collapsed)}

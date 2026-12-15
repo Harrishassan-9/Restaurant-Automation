@@ -6,6 +6,7 @@ import { signOut } from "@/app/(auth)/actions";
 import { Button } from "@/components/ui/button";
 import { Field, fieldAria } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { Badge, Card } from "@/components/ui/misc";
 import { SaveButton, useDirtyForm } from "@/components/ui/save-button";
 import { Select } from "@/components/ui/select";
@@ -99,10 +100,10 @@ function ProfileForm({ slug, initial }: { slug: string; initial: Props["profile"
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Full name" htmlFor="fullName" error={errors.fullName}>
-          <Input {...fieldAria("fullName", errors.fullName)} value={form.values.fullName} onChange={(e) => change("fullName", e.target.value)} />
+          <Input {...fieldAria("fullName", errors.fullName)} placeholder="e.g. Ayesha Khan" maxLength={120} value={form.values.fullName} onChange={(e) => change("fullName", e.target.value)} />
         </Field>
         <Field label="Mobile number" htmlFor="phone" optional error={errors.phone}>
-          <Input {...fieldAria("phone", errors.phone)} type="tel" placeholder="0300 1234567" value={form.values.phone} onChange={(e) => change("phone", e.target.value)} />
+          <NumericInput {...fieldAria("phone", errors.phone)} kind="phone" maxLength={16} placeholder="0300 1234567" value={form.values.phone} onValueChange={(v) => change("phone", v)} />
         </Field>
       </div>
       <Field label="Work email" htmlFor="email" hint="Contact support to change the email you sign in with.">
@@ -136,6 +137,8 @@ function RestaurantForm({ slug, initial, disabled }: { slug: string; initial: Pr
         <Field label="Restaurant name" htmlFor="restaurantName" error={errors.restaurantName}>
           <Input
             {...fieldAria("restaurantName", errors.restaurantName)}
+            placeholder="e.g. Chai & Co."
+            maxLength={80}
             value={form.values.restaurantName}
             disabled={disabled}
             onChange={(e) => change("restaurantName", e.target.value)}
@@ -145,13 +148,14 @@ function RestaurantForm({ slug, initial, disabled }: { slug: string; initial: Pr
           <Select id="city" value={form.values.city} onValueChange={(v) => change("city", v)} options={cityOptions} disabled={disabled} />
         </Field>
         <Field label="Restaurant phone" htmlFor="rphone" optional error={errors.phone}>
-          <Input
+          <NumericInput
             {...fieldAria("rphone", errors.phone)}
-            type="tel"
+            kind="phone"
+            maxLength={16}
             placeholder="0300 1234567"
             value={form.values.phone}
             disabled={disabled}
-            onChange={(e) => change("phone", e.target.value)}
+            onValueChange={(v) => change("phone", v)}
           />
         </Field>
         <Field label="Dashboard address" htmlFor="slug" hint="Used in your dashboard links.">

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, fieldAria } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { Badge, Card, Notice } from "@/components/ui/misc";
 import { OtpInput } from "@/components/ui/otp-input";
 import { toast } from "@/components/ui/toaster";
@@ -191,14 +191,15 @@ export function StampTerminal({ slug, branchName, program, canSetup }: Props) {
                       : "Before tax and service charge."
                   }
                 >
-                  <Input
+                  <NumericInput
                     {...fieldAria("bill", undefined, true)}
                     ref={billRef}
-                    inputMode="decimal"
+                    kind="money"
                     leading="Rs"
-                    placeholder="0"
+                    placeholder="e.g. 2,450"
+                    maxLength={12}
                     value={bill}
-                    onChange={(e) => setBill(e.target.value.replace(/[^\d.,]/g, ""))}
+                    onValueChange={setBill}
                     className="text-lg font-semibold tabular-nums"
                   />
                 </Field>

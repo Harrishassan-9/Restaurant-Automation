@@ -32,10 +32,11 @@ async function ensureCustomer(orgId: string, name: string, email: string) {
   return customer.id;
 }
 
-export async function startCheckout(slug: string): Promise<ActionResult<never>> {
+/** `returnTo: "welcome"` is the first-run paywall: success lands on the welcome screen. */
+export async function startCheckout(slug: string, returnTo: "billing" | "welcome" = "billing"): Promise<ActionResult<never>> {
   const { ctx, l } = await ownerContext(slug, "checkout");
   if (!ctx.can.manageBilling) return fail("Only the owner can manage billing.");
-  if (ctx.restaurant.plan === "pro") redirect(`/app/${slug}/billing`);
+  if (ctx.restaurant.plan === "pro") redirect(returnTo === "welcome" ? `/start/${slug}/welcome` : `/app/${slug}/billing`);
 
   let url: string;
   try {
@@ -48,7 +49,9 @@ export async function startCheckout(slug: string): Promise<ActionResult<never>> 
 
     const orgId = ctx.restaurant.organization_id;
     const customer = await ensureCustomer(orgId, ctx.restaurant.name, ctx.user.email);
-    const base = `${publicEnv().NEXT_PUBLIC_APP_URL}/app/${slug}/billing`;
+    const app = publicEnv().NEXT_PUBLIC_APP_URL;
+    const success = returnTo === "welcome" ? `${app}/start/${slug}/welcome` : `${app}/app/${slug}/billing`;
+    const cancel = returnTo === "welcome" ? `${app}/start/${slug}` : `${app}/app/${slug}/billing`;
 
     const session = await stripe().checkout.sessions.create({
       mode: "subscription",
@@ -58,8 +61,8 @@ export async function startCheckout(slug: string): Promise<ActionResult<never>> 
       subscription_data: { metadata: { organization_id: orgId } },
       metadata: { organization_id: orgId },
       allow_promotion_codes: true,
-      success_url: `${base}?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${base}?checkout=cancelled`,
+      success_url: `${success}?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${cancel}?checkout=cancelled`,
     });
     l.info("checkout session created", { sessionId: session.id });
     url = session.url!;

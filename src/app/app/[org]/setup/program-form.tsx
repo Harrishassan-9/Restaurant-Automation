@@ -7,6 +7,7 @@ import { StampCard } from "@/components/loyalty/stamp-card";
 import { Button } from "@/components/ui/button";
 import { Field, fieldAria } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { NumericInput } from "@/components/ui/numeric-input";
 import { Card, Notice } from "@/components/ui/misc";
 import { SaveButton } from "@/components/ui/save-button";
 import { Select } from "@/components/ui/select";
@@ -35,9 +36,11 @@ export interface ProgramFormProps {
   guestUrl: string;
   qrSvg: string;
   initial: ProgramInput | null;
+  /** Guided setup: render without the page title / step header and hand control back after saving. */
+  embedded?: { onSaved: () => void; submitLabel: string };
 }
 
-export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, initial }: ProgramFormProps) {
+export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, initial, embedded }: ProgramFormProps) {
   const isFirstSetup = !initial;
   const [values, setValues] = useState<Values>(
     initial ? { ...DEFAULTS, ...initial, rewardDescription: initial.rewardDescription ?? "", minSpendRupees: String(initial.minSpendRupees) } : DEFAULTS,
@@ -65,7 +68,10 @@ export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, ini
         if (!result.fieldErrors) toast.error(result.error);
         return;
       }
-      if (isFirstSetup) setLaunched(true);
+      if (embedded) {
+        setBaseline(values);
+        embedded.onSaved();
+      } else if (isFirstSetup) setLaunched(true);
       else {
         setBaseline(values);
         setJustSaved(true);
@@ -94,7 +100,7 @@ export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, ini
 
   return (
     <div className="animate-fade-up">
-      {isFirstSetup && (
+      {isFirstSetup && !embedded && (
         <ol className="mb-8 flex items-center gap-3 text-[13px]">
           <Step done label="Restaurant registered" />
           <span className="h-px w-8 bg-line" />
@@ -106,12 +112,16 @@ export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, ini
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{isFirstSetup ? "Design your loyalty card" : "Loyalty card"}</h1>
-          <p className="mt-1 text-sm text-muted">
-            {isFirstSetup ? "One simple rule your guests can't forget. You can change it anytime." : "Changes apply to new visits. Rewards already earned keep their original terms."}
-          </p>
+          {!embedded && (
+            <>
+              <h1 className="text-2xl font-semibold tracking-tight">{isFirstSetup ? "Design your loyalty card" : "Loyalty card"}</h1>
+              <p className="mt-1 text-sm text-muted">
+                {isFirstSetup ? "One simple rule your guests can't forget. You can change it anytime." : "Changes apply to new visits. Rewards already earned keep their original terms."}
+              </p>
+            </>
+          )}
 
-          <Card className="mt-6 p-5 sm:p-6">
+          <Card className={cn("p-5 sm:p-6", !embedded && "mt-6")}>
             <form
               noValidate
               className="grid gap-6"
@@ -125,6 +135,7 @@ export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, ini
                   {...fieldAria("rewardTitle", errors.rewardTitle, true)}
                   value={values.rewardTitle}
                   onChange={(e) => set("rewardTitle", e.target.value)}
+                  placeholder="e.g. Free brownie"
                   maxLength={60}
                 />
               </Field>
@@ -160,12 +171,14 @@ export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, ini
                   error={errors.minSpendRupees}
                   hint="Bills below this don't earn a stamp."
                 >
-                  <Input
+                  <NumericInput
                     {...fieldAria("minSpendRupees", errors.minSpendRupees, true)}
-                    inputMode="numeric"
+                    kind="integer"
                     leading="Rs"
+                    placeholder="1000"
+                    maxLength={7}
                     value={values.minSpendRupees}
-                    onChange={(e) => set("minSpendRupees", e.target.value.replace(/[^\d]/g, ""))}
+                    onValueChange={(v) => set("minSpendRupees", v)}
                   />
                 </Field>
                 <Field label="Visits count for" htmlFor="windowDays" hint="Older visits drop off the card.">
@@ -192,7 +205,11 @@ export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, ini
               </Notice>
 
               <div className="flex justify-end">
-                {isFirstSetup ? (
+                {embedded ? (
+                  <Button type="submit" size="lg" loading={pending}>
+                    {embedded.submitLabel} <ArrowRight className="size-4" />
+                  </Button>
+                ) : isFirstSetup ? (
                   <Button type="submit" size="lg" loading={pending}>
                     Launch my loyalty card <ArrowRight className="size-4" />
                   </Button>

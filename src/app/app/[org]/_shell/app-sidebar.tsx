@@ -16,6 +16,8 @@ export async function AppSidebar({ params }: { params: Promise<{ org: string }> 
       restaurant={{ name: ctx.restaurant.name, role: ctx.restaurant.role, plan: ctx.restaurant.plan ?? "starter" }}
       restaurants={restaurants.map((r) => ({ slug: r.slug, name: r.name, role: r.role }))}
       user={{ email: ctx.user.email }}
+      branches={ctx.branches.map((b) => ({ id: b.id, name: b.name }))}
+      activeBranchId={ctx.branch.id}
       usage={usage}
       can={ctx.can}
       initialCollapsed={cookieStore.get(SIDEBAR_COOKIE)?.value === "1"}

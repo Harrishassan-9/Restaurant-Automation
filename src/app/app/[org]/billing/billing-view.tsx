@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, CreditCard, Lock, ShieldCheck, Sparkles } from "lucide-react";
+import { Check, CreditCard, Download, ExternalLink, FileText, Lock, ShieldCheck, Sparkles } from "lucide-react";
 import { useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge, Card, Notice, PageHeader } from "@/components/ui/misc";
@@ -16,11 +16,30 @@ interface Plan {
   price_minor: number;
 }
 
+export interface Invoice {
+  id: string;
+  number: string | null;
+  status: string;
+  amount_paid_minor: number;
+  amount_due_minor: number;
+  currency: string;
+  period_start: string | null;
+  period_end: string | null;
+  paid_at: string | null;
+  hosted_invoice_url: string | null;
+  invoice_pdf: string | null;
+  created_at: string;
+}
+
+const money = (minor: number, currency: string) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: minor % 100 ? 2 : 0 }).format(minor / 100);
+
 interface Props {
   slug: string;
   usage: PlanUsage;
   subscription: { plan: string; status: string; current_period_end: string | null; cancel_at_period_end: boolean };
   plans: Plan[];
+  invoices: Invoice[];
   checkout: "success" | "cancelled" | null;
 }
 
@@ -33,7 +52,7 @@ const INCLUDED = [
   "Audit log and fraud controls",
 ];
 
-export function BillingView({ slug, usage, subscription, plans, checkout }: Props) {
+export function BillingView({ slug, usage, subscription, plans, invoices, checkout }: Props) {
   const [pending, startTransition] = useTransition();
   const isPro = subscription.plan === "pro";
   const pro = plans.find((p) => p.tier === "pro");
@@ -139,6 +158,65 @@ export function BillingView({ slug, usage, subscription, plans, checkout }: Prop
           )}
         </div>
       </div>
+      <Card className="overflow-hidden">
+        <div className="flex items-center gap-2 border-b border-line px-5 py-4">
+          <FileText className="size-4 text-brand" />
+          <p className="font-semibold">Invoices</p>
+        </div>
+        {invoices.length === 0 ? (
+          <p className="px-5 py-8 text-center text-sm text-muted">Your invoices appear here after your first payment, ready to download as PDF.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] text-sm">
+              <thead>
+                <tr className="border-b border-line bg-canvas/60 text-left text-xs text-muted">
+                  <th className="px-5 py-3 font-medium">Invoice</th>
+                  <th className="px-3 py-3 font-medium">Period</th>
+                  <th className="px-3 py-3 text-right font-medium">Amount</th>
+                  <th className="px-3 py-3 font-medium">Status</th>
+                  <th className="px-5 py-3 text-right font-medium">Download</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {invoices.map((inv) => (
+                  <tr key={inv.id}>
+                    <td className="px-5 py-3 font-medium">{inv.number ?? inv.id.slice(-8)}</td>
+                    <td className="px-3 py-3 text-muted">
+                      {inv.period_start && inv.period_end
+                        ? `${formatDate(inv.period_start)} – ${formatDate(inv.period_end, { day: "numeric", month: "short", year: "numeric" })}`
+                        : formatDate(inv.created_at)}
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums">{money(inv.status === "paid" ? inv.amount_paid_minor : inv.amount_due_minor, inv.currency)}</td>
+                    <td className="px-3 py-3">
+                      <Badge tone={inv.status === "paid" ? "success" : inv.status === "open" ? "warning" : "neutral"} className="capitalize">
+                        {inv.status}
+                      </Badge>
+                    </td>
+                    <td className="px-5 py-3">
+                      <div className="flex justify-end gap-1">
+                        {inv.invoice_pdf && (
+                          <Button asChild variant="ghost" size="sm">
+                            <a href={inv.invoice_pdf} target="_blank" rel="noreferrer">
+                              <Download className="size-3.5" /> PDF
+                            </a>
+                          </Button>
+                        )}
+                        {inv.hosted_invoice_url && (
+                          <Button asChild variant="ghost" size="sm">
+                            <a href={inv.hosted_invoice_url} target="_blank" rel="noreferrer" aria-label="View invoice online">
+                              <ExternalLink className="size-3.5" />
+                            </a>
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
     </div>
   );
 }
