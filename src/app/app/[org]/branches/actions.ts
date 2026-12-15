@@ -43,6 +43,7 @@ export async function createBranch(slug: string, input: BranchInput): Promise<Ac
     log.warn("create_branch rejected", { error });
     return mapError(error.hint);
   }
+  if (b.googleReviewUrl) await supabase.from("branches").update({ google_review_url: b.googleReviewUrl }).eq("id", data);
   log.info("branch created", { branchId: data });
   revalidatePath(`/app/${slug}`, "layout");
   return ok({ id: data });
@@ -67,6 +68,11 @@ export async function updateBranch(slug: string, branchId: string, input: Branch
   if (error) {
     log.warn("update_branch rejected", { branchId, error });
     return mapError(error.hint);
+  }
+  // Only when the form sent it (the setup wizard's address step doesn't).
+  if (b.googleReviewUrl !== undefined) {
+    const { error: reviewError } = await supabase.from("branches").update({ google_review_url: b.googleReviewUrl || null }).eq("id", branchId);
+    if (reviewError) log.warn("review link not saved", { branchId, error: reviewError });
   }
   log.info("branch updated", { branchId, isActive: b.isActive });
   revalidatePath(`/app/${slug}`, "layout");

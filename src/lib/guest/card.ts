@@ -4,10 +4,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 const log = createLogger("guest.card");
 
-/** Shape returned by public.guest_card() (see migration 0002). */
+/** Shape returned by public.guest_card() (see migration 0017). */
 export interface GuestCard {
-  restaurant: { name: string; brand_color: string; logo_path: string | null; currency: string; status: string };
-  branch: { id: string; name: string; google_maps_url: string | null };
+  restaurant: { name: string; brand_color: string; logo_path: string | null; currency: string; status: string; ordering_enabled: boolean };
+  branch: { id: string; name: string; google_maps_url: string | null; google_review_url: string | null };
+  extras: { birthday_enabled: boolean; birthday_title: string | null; referral_enabled: boolean; referral_title: string | null };
   program: {
     visits_required: number;
     window_days: number;
@@ -20,6 +21,9 @@ export interface GuestCard {
     customer_id: string;
     display_name: string | null;
     marketing_opt_in: boolean;
+    has_birthday: boolean;
+    referral_code: string;
+    referrals_qualified: number;
     progress: {
       program_id: string;
       visits_required: number;
@@ -27,9 +31,15 @@ export interface GuestCard {
       remaining: number;
       oldest_stamp_expires_at: string | null;
     } | null;
-    rewards: { id: string; title: string; expires_at: string }[];
+    rewards: { id: string; title: string; kind: "stamps" | "birthday" | "referral"; expires_at: string }[];
     pending_check_in: { id: string; code: string; expires_at: string } | null;
-    last_visit: { result: "counted" | "below_minimum_spend" | "daily_limit_reached"; created_at: string; reward_id: string | null } | null;
+    last_visit: {
+      id: string;
+      result: "counted" | "below_minimum_spend" | "daily_limit_reached";
+      created_at: string;
+      reward_id: string | null;
+      has_feedback: boolean;
+    } | null;
   } | null;
 }
 

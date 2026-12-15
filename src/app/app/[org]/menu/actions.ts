@@ -108,14 +108,28 @@ export async function setCategoryActive(slug: string, id: string, isActive: bool
 // Items
 // -----------------------------------------------------------------------------
 
+/** Real file type from its first bytes; the browser-declared type is not trusted. */
+async function sniffImage(file: File): Promise<"image/jpeg" | "image/png" | "image/webp" | null> {
+  const b = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  const ascii = String.fromCharCode(...b);
+  if (ascii.startsWith("RIFF") && ascii.slice(8, 12) === "WEBP") return "image/webp";
+  return null;
+}
+
 async function uploadImage(orgId: string, file: File, log: typeof baseLog) {
-  if (!MENU_IMAGE_TYPES.includes(file.type as (typeof MENU_IMAGE_TYPES)[number])) throw new UserError("Photos must be JPG, PNG or WebP.");
   if (file.size > MENU_IMAGE_MAX_BYTES) throw new UserError("Photos must be under 3 MB.");
-  const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+  const type = await sniffImage(file);
+  if (!type || !MENU_IMAGE_TYPES.includes(type)) {
+    log.warn("rejected upload with unexpected content", { declared: file.type, size: file.size });
+    throw new UserError("Photos must be JPG, PNG or WebP.");
+  }
+  const ext = type === "image/png" ? "png" : type === "image/webp" ? "webp" : "jpg";
   const path = `${orgId}/${randomUUID()}.${ext}`;
   const t = log.time("storage.upload", { path, bytes: file.size });
   // Service role after our role check: users get no direct storage write access.
-  const { error } = await createAdminClient().storage.from(BUCKET).upload(path, file, { contentType: file.type, cacheControl: "31536000", upsert: false });
+  const { error } = await createAdminClient().storage.from(BUCKET).upload(path, file, { contentType: type, cacheControl: "31536000", upsert: false });
   if (error) {
     log.error("image upload failed", { path, error });
     throw new UserError("Couldn't upload the photo. Please try again.");

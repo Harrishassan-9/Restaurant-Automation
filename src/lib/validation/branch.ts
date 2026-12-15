@@ -10,6 +10,11 @@ export const branchSchema = z.object({
     .string()
     .trim()
     .refine((v) => !v || /^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|(www\.)?google\.[a-z.]+\/maps)/.test(v), "Paste a link from Google Maps (Share → Copy link)"),
+  googleReviewUrl: z
+    .string()
+    .trim()
+    .refine((v) => !v || /^https:\/\/(g\.page\/r\/|search\.google\.com\/local\/writereview|maps\.app\.goo\.gl\/|(www\.)?google\.[a-z.]+\/)/.test(v), "Paste the review link from your Google Business Profile")
+    .optional(),
 });
 
 export type BranchInput = z.input<typeof branchSchema>;
