@@ -1,23 +1,24 @@
 "use client";
 
-import { ImagePlus, LogOut, Trash2 } from "lucide-react";
+import { ImagePlus, LogOut, Palette, Trash2 } from "lucide-react";
 import { useRef, useState, useTransition, type ReactNode } from "react";
 import { signOut } from "@/app/(auth)/actions";
 import { Button } from "@/components/ui/button";
 import { Field, fieldAria } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { NumericInput } from "@/components/ui/numeric-input";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Badge, Card } from "@/components/ui/misc";
 import { SaveButton, useDirtyForm } from "@/components/ui/save-button";
 import { Select } from "@/components/ui/select";
 import { ThemePicker } from "@/components/ui/theme-toggle";
 import { toast } from "@/components/ui/toaster";
 import type { ActionResult } from "@/lib/action-result";
+import { logoColor } from "@/lib/brand-color";
 import { menuImageUrl, resizeForUpload } from "@/lib/menu-image";
 import { cn, initials, omit } from "@/lib/utils";
 import { CITIES } from "@/lib/validation/auth";
 import { MENU_IMAGE_MAX_BYTES, MENU_IMAGE_TYPES } from "@/lib/validation/menu";
-import { updateLogo, updateProfile, updateRestaurant } from "./actions";
+import { matchLogoColor, updateLogo, updateProfile, updateRestaurant } from "./actions";
 
 interface Props {
   slug: string;
@@ -113,7 +114,7 @@ function ProfileForm({ slug, initial }: { slug: string; initial: Props["profile"
           <Input {...fieldAria("fullName", errors.fullName)} placeholder="e.g. Ayesha Khan" maxLength={120} value={form.values.fullName} onChange={(e) => change("fullName", e.target.value)} />
         </Field>
         <Field label="Mobile number" htmlFor="phone" optional error={errors.phone}>
-          <NumericInput {...fieldAria("phone", errors.phone)} kind="phone" maxLength={16} placeholder="0300 1234567" value={form.values.phone} onValueChange={(v) => change("phone", v)} />
+          <PhoneInput {...fieldAria("phone", errors.phone)} invalid={!!errors.phone} maxLength={16} value={form.values.phone} onValueChange={(v) => change("phone", v)} />
         </Field>
       </div>
       <Field label="Work email" htmlFor="email" hint="Contact support to change the email you sign in with.">
@@ -158,11 +159,10 @@ function RestaurantForm({ slug, initial, disabled }: { slug: string; initial: Pr
           <Select id="city" value={form.values.city} onValueChange={(v) => change("city", v)} options={cityOptions} disabled={disabled} />
         </Field>
         <Field label="Restaurant phone" htmlFor="rphone" optional error={errors.phone}>
-          <NumericInput
+          <PhoneInput
             {...fieldAria("rphone", errors.phone)}
-            kind="phone"
+            invalid={!!errors.phone}
             maxLength={16}
-            placeholder="0300 1234567"
             value={form.values.phone}
             disabled={disabled}
             onValueChange={(v) => change("phone", v)}
@@ -211,8 +211,20 @@ export function LogoField({ slug, name, initialPath, disabled }: { slug: string;
     if (resized.size > MENU_IMAGE_MAX_BYTES) return void toast.error("That image is too large. Try one under 3 MB.");
     const form = new FormData();
     form.set("logo", resized);
-    send(form, "Logo saved");
+    const color = await logoColor(file);
+    if (color) form.set("color", color);
+    send(form, color ? "Logo saved. Your loyalty card now uses its colour." : "Logo saved");
   };
+
+  const matchColor = () =>
+    startTransition(async () => {
+      const blob = url ? await fetch(url).then((r) => (r.ok ? r.blob() : null)).catch(() => null) : null;
+      const color = blob ? await logoColor(blob) : null;
+      if (!color) return void toast.error("This logo has no clear colour, so the card keeps its current one.");
+      const res = await matchLogoColor(slug, color);
+      if (res.ok) toast.success("Your loyalty card now uses your logo's colour.");
+      else toast.error(res.error);
+    });
 
   return (
     <div className="flex items-center gap-4">
@@ -228,6 +240,11 @@ export function LogoField({ slug, name, initialPath, disabled }: { slug: string;
             <Button type="button" size="sm" variant="secondary" loading={pending} onClick={() => fileRef.current?.click()}>
               <ImagePlus className="size-3.5" /> {url ? "Replace logo" : "Upload logo"}
             </Button>
+            {url && (
+              <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={matchColor}>
+                <Palette className="size-3.5" /> Match card to logo
+              </Button>
+            )}
             {url && (
               <Button
                 type="button"

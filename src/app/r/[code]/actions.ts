@@ -4,11 +4,11 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { fail, ok, type ActionResult } from "@/lib/action-result";
 import { getGuestCard, type GuestCard } from "@/lib/guest/card";
-import { getGuestOrders, isRefCode, isTableCode, type GuestOrder } from "@/lib/guest/ordering";
+import { getGuestOrders, getGuestVisits, isRefCode, isTableCode, type GuestOrder, type GuestVisit } from "@/lib/guest/ordering";
 import { GuestOtpError, sendGuestCode, verifyGuestCode } from "@/lib/guest/phone-otp";
 import { endGuestSession, getGuestDinerId, startGuestSession } from "@/lib/guest/session";
 import { createLogger } from "@/lib/logger";
-import { normalizePkMobile } from "@/lib/phone";
+import { normalizePhone } from "@/lib/phone";
 import { getClientIp, getRequestId } from "@/lib/request";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -29,8 +29,8 @@ async function reqLog(action: string, branch: string) {
 export async function requestGuestCode(input: { branch: string; phone: string }): Promise<ActionResult<{ phone: string; codeLength: number; devCode?: string }>> {
   const l = await reqLog("request_code", input.branch);
   if (!branchCode.safeParse(input.branch).success) return fail("This QR code isn't valid.");
-  const phone = normalizePkMobile(input.phone);
-  if (!phone) return fail("Enter a Pakistani mobile number, e.g. 0300 1234567", { fieldErrors: { phone: "Invalid number" } });
+  const phone = normalizePhone(input.phone);
+  if (!phone) return fail("Enter a valid mobile number, e.g. 0300 1234567", { fieldErrors: { phone: "Invalid number" } });
 
   try {
     const sent = await sendGuestCode(phone, await getClientIp());
@@ -40,6 +40,49 @@ export async function requestGuestCode(input: { branch: string; phone: string })
     if (err instanceof GuestOtpError) return fail(err.message, { code: err.code });
     l.error("could not send guest code", { phone, error: err });
     return fail("We couldn't send your code. Please try again.");
+  }
+}
+
+/**
+ * "I'm a regular": the number must already be on this restaurant's card. On the phone that
+ * confirmed it before (remembered-device cookie for that same number) they're in at once with
+ * a fresh check-in code; on any other phone the 4-digit code is sent once, as for new guests.
+ */
+export async function signInRegular(input: {
+  branch: string;
+  phone: string;
+}): Promise<ActionResult<{ kind: "in"; card: GuestCard } | { kind: "code"; phone: string; codeLength: number; devCode?: string }>> {
+  const l = await reqLog("sign_in_regular", input.branch);
+  if (!branchCode.safeParse(input.branch).success) return fail("This QR code isn't valid.");
+  const phone = normalizePhone(input.phone);
+  if (!phone) return fail("Enter a valid mobile number, e.g. 0300 1234567", { fieldErrors: { phone: "Invalid number" } });
+
+  try {
+    const admin = createAdminClient();
+    const { data: branch } = await admin.from("branches").select("organization_id").eq("public_code", input.branch).eq("is_active", true).maybeSingle();
+    if (!branch) return fail("This QR code isn't valid.");
+    const { data: diner } = await admin.from("diners").select("id").eq("phone_e164", phone).maybeSingle();
+    const { data: member } = diner
+      ? await admin.from("customers").select("id").eq("organization_id", branch.organization_id).eq("diner_id", diner.id).maybeSingle()
+      : { data: null };
+    if (!diner || !member) {
+      l.info("regular sign-in: number not on this card", { phone });
+      return fail("We don't have this number.", { code: "unknown_number" });
+    }
+
+    if ((await getGuestDinerId()) === diner.id) {
+      const checkIn = await checkInFor(input.branch, diner.id, l, undefined, true);
+      l.info("regular signed in on their own phone", { dinerId: diner.id, limitReached: checkIn.limitReached });
+      return ok({ kind: "in" as const, card: (await getGuestCard(input.branch, diner.id))! });
+    }
+
+    const sent = await sendGuestCode(phone, await getClientIp());
+    l.info("regular on a new phone: code sent", { phone });
+    return ok({ kind: "code" as const, phone, ...sent });
+  } catch (err) {
+    if (err instanceof GuestOtpError) return fail(err.message, { code: err.code });
+    l.error("regular sign-in failed", { phone, error: err });
+    return fail("Something went wrong. Please try again.");
   }
 }
 
@@ -54,7 +97,7 @@ export async function verifyGuest(input: {
   name?: string;
 }): Promise<ActionResult<{ card: GuestCard; limitReached?: boolean }>> {
   const l = await reqLog("verify", input.branch);
-  const phone = normalizePkMobile(input.phone);
+  const phone = normalizePhone(input.phone);
   if (!phone || !/^\d{4}$/.test(input.code) || !branchCode.safeParse(input.branch).success) {
     return fail("Enter the 4-digit code.");
   }
@@ -80,7 +123,7 @@ export async function verifyGuest(input: {
 
     await startGuestSession(diner.id, (await headers()).get("user-agent"));
 
-    const checkIn = await checkInFor(input.branch, diner.id, l, input.ref);
+    const checkIn = await checkInFor(input.branch, diner.id, l, input.ref, true);
     if (checkIn.limitReached) {
       return ok({ card: (await getGuestCard(input.branch, diner.id))!, limitReached: true });
     }
@@ -135,11 +178,13 @@ export async function guestSignOut() {
   await endGuestSession();
 }
 
-async function checkInFor(branch: string, dinerId: string, l: ReturnType<typeof log.child>, ref?: string) {
+/** `fresh`: the guest just confirmed their number, so they get a new check-in code (0023). */
+async function checkInFor(branch: string, dinerId: string, l: ReturnType<typeof log.child>, ref?: string, fresh = false) {
   const { data, error } = await createAdminClient().rpc("guest_check_in", {
     p_branch_code: branch,
     p_diner: dinerId,
     p_ref: isRefCode(ref) ? ref : undefined,
+    p_fresh: fresh,
   });
   if (error) throw error;
   const result = data as { error?: string; customer_id?: string; check_in?: { code: string } };
@@ -182,7 +227,7 @@ export async function placeOrder(input: z.input<typeof orderSchema>): Promise<Ac
   });
   if (error) {
     l.warn("order rejected", { dinerId, error });
-    if (error.hint === "item_unavailable") return fail("Something in your order just sold out. Please check the menu again.", { code: "item_unavailable" });
+    if (error.hint === "item_unavailable") return fail("Something in your order is no longer available. Please check the menu again.", { code: "item_unavailable" });
     if (error.hint === "ordering_disabled") return fail("Ordering from the table is off right now. Please order with the staff.");
     if (error.hint === "table_not_found") return fail("This table's QR isn't active. Please ask the staff.");
     if (error.hint === "rate_limited") return fail("You've placed several orders just now. Please ask the staff if you need more.");
@@ -190,13 +235,20 @@ export async function placeOrder(input: z.input<typeof orderSchema>): Promise<Ac
   }
   const placed = data as { id: string; number: number; total_minor: number };
   l.info("order placed", { dinerId, orderId: placed.id, number: placed.number, totalMinor: placed.total_minor });
-  return ok({ number: placed.number, orders: await getGuestOrders(parsed.data.branch, dinerId) });
+  return ok({ number: placed.number, orders: await getGuestOrders(parsed.data.branch, dinerId, parsed.data.table) });
 }
 
-/** Polled while the guest has an open order. */
-export async function refreshOrders(input: { branch: string }): Promise<ActionResult<GuestOrder[]>> {
+/** Re-read after the cashier stamps a bill, so "My orders" shows it straight away. */
+export async function refreshVisits(input: { branch: string }): Promise<ActionResult<GuestVisit[]>> {
   if (!branchCode.safeParse(input.branch).success) return fail("Invalid branch");
-  return ok(await getGuestOrders(input.branch, await getGuestDinerId()));
+  return ok(await getGuestVisits(input.branch, await getGuestDinerId()));
+}
+
+/** Polled while the guest has an open order; at a table, only that table's sitting. */
+export async function refreshOrders(input: { branch: string; table?: string | null }): Promise<ActionResult<GuestOrder[]>> {
+  if (!branchCode.safeParse(input.branch).success) return fail("Invalid branch");
+  if (input.table != null && !isTableCode(input.table)) return fail("Invalid table");
+  return ok(await getGuestOrders(input.branch, await getGuestDinerId(), input.table));
 }
 
 // -----------------------------------------------------------------------------

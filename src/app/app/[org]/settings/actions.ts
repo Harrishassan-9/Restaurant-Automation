@@ -5,8 +5,9 @@ import { z } from "zod";
 import { fail, fieldErrorsFrom, ok, type ActionResult } from "@/lib/action-result";
 import { requireRestaurant } from "@/lib/auth/session";
 import { createLogger } from "@/lib/logger";
-import { normalizePkMobile } from "@/lib/phone";
+import { normalizePhone } from "@/lib/phone";
 import { getRequestId } from "@/lib/request";
+import { DEFAULT_BRAND_COLOR, readableBrandColor } from "@/lib/brand-color";
 import { randomUUID } from "node:crypto";
 import { sniffImage } from "@/lib/image-sniff";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -22,9 +23,9 @@ const phoneField = z
   .trim()
   .transform((v, ctx) => {
     if (!v) return null;
-    const e164 = normalizePkMobile(v);
+    const e164 = normalizePhone(v);
     if (!e164) {
-      ctx.addIssue({ code: "custom", message: "Enter a Pakistani mobile number, e.g. 0300 1234567" });
+      ctx.addIssue({ code: "custom", message: "Enter a valid mobile number, e.g. 0300 1234567" });
       return z.NEVER;
     }
     return e164;
@@ -100,7 +101,13 @@ export async function updateLogo(slug: string, form: FormData): Promise<ActionRe
     }
   }
 
-  const { error } = await admin.from("organizations").update({ logo_path: path }).eq("id", orgId);
+  // The card takes the logo's main colour (picked in the browser, darkened here for readable text).
+  // No colourful pixels (a black-and-white logo) keeps the current colour; removing the logo resets it.
+  const color = path ? readableBrandColor(String(form.get("color") ?? "")) : DEFAULT_BRAND_COLOR;
+  const { error } = await admin
+    .from("organizations")
+    .update({ logo_path: path, ...(color ? { brand_color: color } : {}) })
+    .eq("id", orgId);
   if (error) {
     l.error("logo save failed", { error });
     if (path) await admin.storage.from(LOGO_BUCKET).remove([path]);
@@ -110,9 +117,27 @@ export async function updateLogo(slug: string, form: FormData): Promise<ActionRe
     const { error: rmError } = await admin.storage.from(LOGO_BUCKET).remove([current.logo_path]);
     if (rmError) l.warn("could not delete old logo", { path: current.logo_path, error: rmError });
   }
-  done({ hasLogo: !!path });
+  done({ hasLogo: !!path, color });
   revalidatePath(`/app/${slug}`, "layout");
   return ok({ path });
+}
+
+/** "Match card to logo" for logos uploaded before the card took their colour. */
+export async function matchLogoColor(slug: string, hex: string): Promise<ActionResult<{ color: string }>> {
+  const ctx = await requireRestaurant(slug);
+  if (ctx.restaurant.role !== "owner") return fail("Only the owner can change the card colour.");
+  const color = readableBrandColor(hex);
+  if (!color) return fail("Couldn't read a colour from the logo.");
+  const l = log.child({ action: "brand-color", orgId: ctx.restaurant.organization_id, requestId: await getRequestId() });
+  const supabase = await createClient();
+  const { error } = await supabase.from("organizations").update({ brand_color: color }).eq("id", ctx.restaurant.organization_id);
+  if (error) {
+    l.error("brand colour save failed", { error });
+    return fail("Couldn't save the colour. Please try again.");
+  }
+  l.info("brand colour matched to logo", { color });
+  revalidatePath(`/app/${slug}`, "layout");
+  return ok({ color });
 }
 
 export async function updateTaxSettings(slug: string, input: TaxSettingsInput): Promise<ActionResult<null>> {

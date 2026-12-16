@@ -233,3 +233,17 @@ export async function setItemAvailable(slug: string, id: string, isAvailable: bo
   done(slug);
   return ok(null);
 }
+
+/** Star on the item card: featured dishes are pinned to the top of the guest menu. */
+export async function setItemFeatured(slug: string, id: string, isFeatured: boolean): Promise<ActionResult<null>> {
+  if (!z.uuid().safeParse(id).success) return fail("Invalid item.");
+  const { ctx, log, supabase } = await context(slug, "item.feature");
+  if (!supabase) return denied();
+  const { error } = await supabase.from("menu_items").update({ is_featured: isFeatured }).eq("id", id).eq("organization_id", ctx.restaurant.organization_id);
+  if (error) {
+    log.error("item feature failed", { itemId: id, error });
+    return fail("Couldn't update the item.");
+  }
+  done(slug);
+  return ok(null);
+}

@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { fail, fieldErrorsFrom, ok, type ActionResult } from "@/lib/action-result";
 import { createLogger } from "@/lib/logger";
-import { normalizePkMobile } from "@/lib/phone";
+import { normalizePhone } from "@/lib/phone";
 import { getClientIp, getRequestId } from "@/lib/request";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -21,9 +21,9 @@ const schema = z.object({
     .optional()
     .transform((v, ctx) => {
       if (!v) return null;
-      const e164 = normalizePkMobile(v);
+      const e164 = normalizePhone(v);
       if (!e164) {
-        ctx.addIssue({ code: "custom", message: "Enter a Pakistani mobile number" });
+        ctx.addIssue({ code: "custom", message: "Enter a valid mobile number" });
         return z.NEVER;
       }
       return e164;

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Cake, Clock, CreditCard, Gift, LogOut, QrCode, Receipt, Repeat, Ticket, UserPlus, UtensilsCrossed, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, Cake, Clock, CreditCard, Gift, QrCode, Receipt, Repeat, Ticket, UserPlus, UtensilsCrossed, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { LogoMark } from "@/components/brand/logo";
 import { StampCard } from "@/components/loyalty/stamp-card";
@@ -10,16 +10,18 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/input";
 import { Notice } from "@/components/ui/misc";
 import { OtpInput } from "@/components/ui/otp-input";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { toast } from "@/components/ui/toaster";
 import { formatDate, formatMoney, formatRelativeDays } from "@/lib/format";
 import type { GuestCard } from "@/lib/guest/card";
-import type { GuestMenuCategory, GuestOrder } from "@/lib/guest/ordering";
+import type { GuestMenuCategory, GuestOrder, GuestVisit } from "@/lib/guest/ordering";
 import { menuImageUrl } from "@/lib/menu-image";
+import { formatPhone, normalizePhone } from "@/lib/phone";
 import { cn, initials } from "@/lib/utils";
-import { checkInAgain, guestSignOut, placeOrder, refreshGuestCard, refreshOrders, requestGuestCode, verifyGuest } from "./actions";
+import { checkInAgain, placeOrder, refreshGuestCard, refreshOrders, refreshVisits, requestGuestCode, signInRegular, verifyGuest } from "./actions";
 import { BirthdayCard, FeedbackCard, GuestOrders, ReferralCard } from "./guest-extras";
 import { CartBar, GuestMenu, Stepper, type Cart } from "./guest-menu";
-import { LANGS, STRINGS, type Lang, type Strings } from "./i18n";
+import { LANGS, STRINGS, tableName, type Lang, type Strings } from "./i18n";
 
 const POLL_MS = 3000;
 const ORDER_POLL_MS = 5000;
@@ -37,6 +39,7 @@ interface Props {
   menu: GuestMenuCategory[];
   table: { label: string; code: string } | null;
   initialOrders: GuestOrder[];
+  initialVisits: GuestVisit[];
   refCode: string | null;
 }
 
@@ -45,19 +48,22 @@ interface Props {
  * icons on every step, English, Urdu or Roman Urdu. At a table it opens on
  * the menu; ordering is one sheet away.
  */
-export function GuestExperience({ branchCode, initialCard, remembered: initialRemembered, initialLang, menu, table, initialOrders, refCode }: Props) {
+export function GuestExperience({ branchCode, initialCard, remembered: initialRemembered, initialLang, menu, table, initialOrders, initialVisits, refCode }: Props) {
   const [card, setCard] = useState(initialCard);
   const [remembered, setRemembered] = useState(initialRemembered);
   const [step, setStep] = useState<Step>({ name: "intro" });
-  // Someone we don't recognise is asked first: new here, or a regular? Known devices skip this.
+  // Every scan starts on the welcome screen (new here, or a regular?), unless the guest is in the
+  // middle of a sitting at this table: their own open orders here. Each table QR is its own sitting.
   // "Just show me the menu": the visit stays menu + orders, even after verifying to order.
   const [browseOnly, setBrowseOnly] = useState(false);
-  const [entry, setEntry] = useState<Entry | null>(() => (!initialRemembered && !initialCard.member && initialCard.program ? "welcome" : null));
+  const inSitting = !!table && initialOrders.length > 0;
+  const [entry, setEntry] = useState<Entry | null>(() => (!inSitting && initialCard.program ? "welcome" : null));
   const [limitReached, setLimitReached] = useState(false);
   const [justStamped, setJustStamped] = useState<number | undefined>();
   const [lang, setLang] = useState<Lang>(initialLang);
   const [tab, setTab] = useState<Tab>(table ? "menu" : initialOrders.some(isOpen) ? "orders" : "card");
   const [orders, setOrders] = useState(initialOrders);
+  const [visits, setVisits] = useState(initialVisits);
   const [cart, setCart] = useState<Cart>({});
   const [cartOpen, setCartOpen] = useState(false);
   const t = STRINGS[lang];
@@ -82,10 +88,12 @@ export function GuestExperience({ branchCode, initialCard, remembered: initialRe
           setJustStamped(Math.max(0, (next.member?.progress?.stamps ?? 1) - 1));
           toast.success(t.stampAdded);
         } else toast(t.visitNoStamp, { description: visit.result === "below_minimum_spend" ? t.belowMin : t.alreadyToday });
+        // The cashier just recorded a bill: show it under "My orders" too.
+        void refreshVisits({ branch: branchCode }).then((res) => res.ok && setVisits(res.data));
       }
       setCard(next);
     },
-    [t],
+    [t, branchCode],
   );
 
   const pending = member?.pending_check_in;
@@ -105,8 +113,22 @@ export function GuestExperience({ branchCode, initialCard, remembered: initialRe
     if (!hasOpen) return;
     const id = setInterval(async () => {
       if (document.visibilityState !== "visible") return;
-      const res = await refreshOrders({ branch: branchCode });
+      const res = await refreshOrders({ branch: branchCode, table: table?.code ?? null });
       if (!res.ok) return;
+      // At a table the list only holds the open sitting: empty means staff closed or cancelled the
+      // last order, so the sitting is done and the next guest action starts fresh from the welcome screen.
+      if (table && res.data.length === 0) {
+        setOrders([]);
+        setCart({});
+        setCartOpen(false);
+        setBrowseOnly(false);
+        toast.success(t.sittingDone);
+        if (card.program) {
+          setEntry("welcome");
+          setStep({ name: "intro" });
+        } else setTab("menu");
+        return;
+      }
       setOrders((prev) => {
         for (const o of res.data) {
           const before = prev.find((p) => p.id === o.id);
@@ -119,7 +141,7 @@ export function GuestExperience({ branchCode, initialCard, remembered: initialRe
       if (c.ok && c.data) applyCard(c.data);
     }, ORDER_POLL_MS);
     return () => clearInterval(id);
-  }, [hasOpen, branchCode, t, applyCard]);
+  }, [hasOpen, branchCode, table, card.program, t, applyCard]);
 
   const items = useMemo(() => menu.flatMap((c) => c.items), [menu]);
   const cartLines = Object.entries(cart)
@@ -131,11 +153,11 @@ export function GuestExperience({ branchCode, initialCard, remembered: initialRe
   const tabs: { id: Tab; label: string; icon: LucideIcon; badge?: number }[] = [
     ...(browseOnly ? [] : [{ id: "card" as const, label: t.tabCard, icon: Gift }]),
     ...(menu.length > 0 || table ? [{ id: "menu" as const, label: t.tabMenu, icon: UtensilsCrossed }] : []),
-    ...(table || orders.length > 0 ? [{ id: "orders" as const, label: t.tabOrders, icon: Receipt, badge: orders.filter(isOpen).length || undefined }] : []),
+    ...(table || orders.length > 0 || visits.length > 0 ? [{ id: "orders" as const, label: t.tabOrders, icon: Receipt, badge: orders.filter(isOpen).length || undefined }] : []),
   ];
 
   return (
-    <Shell card={card} t={t} lang={lang} onLang={chooseLang} table={table} minimal={entry === "welcome"} bottomPad={!entry && tab === "menu" && cartCount > 0}>
+    <Shell card={card} t={t} lang={lang} onLang={chooseLang} table={table} minimal={entry === "welcome"} centered={!!entry} bottomPad={!entry && tab === "menu" && cartCount > 0}>
       {entry === "welcome" ? (
         <WelcomeGate
           card={card}
@@ -144,6 +166,8 @@ export function GuestExperience({ branchCode, initialCard, remembered: initialRe
           rtl={lang === "ur"}
           hasMenu={menu.length > 0}
           onPick={(mode) => {
+            // Both choices always confirm the number with a code, even on a remembered phone:
+            // it's how we know this is a new guest registering, or the same regular as before.
             setEntry(mode);
             setStep({ name: "phone" });
           }}
@@ -167,19 +191,26 @@ export function GuestExperience({ branchCode, initialCard, remembered: initialRe
             setEntry("welcome");
             setStep({ name: "intro" });
           }}
+          onNewInstead={() => {
+            setEntry("new");
+            setStep({ name: "phone" });
+          }}
           onJoined={(next, limit) => {
             if (limit) setLimitReached(true);
             lastVisitAt.current = next.member?.last_visit?.created_at ?? null;
             setRemembered(true);
             setCard(next);
             setEntry(null);
+            // A regular's past bills show under "My orders" once they've confirmed their number.
+            void refreshVisits({ branch: branchCode }).then((res) => res.ok && setVisits(res.data));
             // At a table the next thing they want is the menu; otherwise their card and code.
             setTab(table && menu.length > 0 ? "menu" : "card");
           }}
         />
       ) : (
         <>
-      {browseOnly && !card.member && (
+      {/* Back to the welcome screen from "Just show me the menu", until an order here starts a sitting. */}
+      {browseOnly && !(table && orders.length > 0) && (
         <button
           type="button"
           onClick={() => {
@@ -222,7 +253,7 @@ export function GuestExperience({ branchCode, initialCard, remembered: initialRe
           notice={!table ? <Notice tone="brand" className="text-base">{t.orderOnlyAtTable}</Notice> : !restaurant.ordering_enabled ? <Notice tone="brand" className="text-base">{t.orderingOff}</Notice> : null}
         />
       ) : tab === "orders" ? (
-        <GuestOrders orders={orders} t={t} branchCode={branchCode} />
+        <GuestOrders orders={orders} visits={visits} t={t} branchCode={branchCode} />
       ) : !program ? (
         <Panel className="text-center">
           <p className="text-xl font-semibold">{t.comingSoon}</p>
@@ -232,6 +263,7 @@ export function GuestExperience({ branchCode, initialCard, remembered: initialRe
         <>
           <StampCard
             restaurantName={restaurant.name}
+            logoUrl={menuImageUrl(restaurant.logo_path)}
             brandColor={restaurant.brand_color}
             rewardTitle={program.reward_title}
             visitsRequired={program.visits_required}
@@ -259,6 +291,7 @@ export function GuestExperience({ branchCode, initialCard, remembered: initialRe
                 lastVisitAt.current = next.member?.last_visit?.created_at ?? null;
                 setRemembered(true);
                 setCard(next);
+                void refreshVisits({ branch: branchCode }).then((res) => res.ok && setVisits(res.data));
               }}
             />
           )}
@@ -316,6 +349,7 @@ function Shell({
   onLang,
   table,
   minimal,
+  centered,
   bottomPad,
   children,
 }: {
@@ -326,13 +360,15 @@ function Shell({
   table: { label: string } | null;
   /** Welcome screen: its heading already names the restaurant and table. */
   minimal?: boolean;
+  /** Welcome and sign-in steps: one card in the middle of the screen. */
+  centered?: boolean;
   bottomPad: boolean;
   children: ReactNode;
 }) {
   // Branches are often named "Daily Delhi · Islamabad": don't say the restaurant twice.
   const name = card.restaurant.name;
   const branch = card.branch.name.startsWith(name) ? card.branch.name.slice(name.length).replace(/^[\s·,-]+/, "") : card.branch.name;
-  const where = [branch, table ? t.table(table.label) : ""].filter(Boolean).join(" · ");
+  const where = [branch, table ? tableName(t, table.label) : ""].filter(Boolean).join(" · ");
   return (
     <div dir={lang === "ur" ? "rtl" : "ltr"} lang={lang === "roman" ? "ur-Latn" : lang} className={cn("mx-auto flex min-h-dvh max-w-md flex-col px-4 pt-0", bottomPad ? "pb-28" : "pb-8", lang === "ur" && "leading-loose")}>
       <header className={cn("sticky top-0 z-20 -mx-4 mb-4 flex items-center gap-3 px-4 py-2.5", minimal ? "justify-center bg-transparent pt-4" : "border-b border-line bg-canvas/95 backdrop-blur")}>
@@ -359,25 +395,11 @@ function Shell({
         </div>
       </header>
 
-      <div className={cn("grid gap-4", minimal && "flex-1")}>{children}</div>
+      <div className={cn("grid gap-4", (minimal || centered) && "flex-1", centered && !minimal && "content-center")}>{children}</div>
 
-      <div className={cn("mt-auto flex items-center pt-10 text-sm text-subtle", minimal ? "justify-center" : "justify-between")}>
-        <span className="flex items-center gap-1.5">
-          {t.poweredBy} <LogoMark className="size-4" /> <span className="font-medium text-muted">Regulars</span>
-        </span>
-        {card.member && (
-          <button
-            type="button"
-            onClick={async () => {
-              await guestSignOut();
-              window.location.reload();
-            }}
-            className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 transition-colors hover:text-ink"
-          >
-            <LogOut className="size-4" /> {t.notYou}
-          </button>
-        )}
-      </div>
+      <p className="mt-auto flex items-center justify-center gap-1.5 pt-10 text-sm text-subtle">
+        {t.poweredBy} <LogoMark className="size-4" /> <span className="font-medium text-muted">Regulars</span>
+      </p>
     </div>
   );
 }
@@ -463,7 +485,7 @@ function OrderSheet({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         title={t.yourOrder}
-        description={table ? t.table(table.label) : undefined}
+        description={table ? tableName(t, table.label) : undefined}
         className="bottom-0 top-auto max-h-[92dvh] max-w-md translate-y-0 overflow-y-auto rounded-b-none sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 sm:rounded-b-xl"
       >
         {needsVerify ? (
@@ -555,7 +577,7 @@ function WelcomeGate({
         )}
         {table && (
           <p className="mt-6 inline-flex items-center gap-1.5 text-sm font-medium text-brand">
-            <span className="size-1.5 rounded-full bg-brand" /> {t.table(table.label)}
+            <span className="size-1.5 rounded-full bg-brand" /> {tableName(t, table.label)}
           </p>
         )}
         <h1 className={cn("max-w-xs text-balance text-[30px] font-semibold leading-[1.15] tracking-tight", table ? "mt-2" : "mt-6")}>{t.welcomeTo(card.restaurant.name)}</h1>
@@ -620,6 +642,7 @@ function JoinFlow({
   compact,
   mode,
   onBack,
+  onNewInstead,
   onJoined,
 }: {
   card: GuestCard;
@@ -633,10 +656,13 @@ function JoinFlow({
   /** Came from the welcome screen: new guests also give a name, regulars just sign in. */
   mode?: "new" | "regular";
   onBack?: () => void;
+  /** "I'm a regular" with a number we don't know: switch to joining, keeping the number. */
+  onNewInstead?: () => void;
   onJoined: (card: GuestCard, limitReached?: boolean) => void;
 }) {
   const program = card.program;
   const [phone, setPhone] = useState("");
+  const [unknown, setUnknown] = useState(false);
   const [name, setName] = useState("");
   const [optIn, setOptIn] = useState(false);
   const [code, setCode] = useState("");
@@ -648,6 +674,22 @@ function JoinFlow({
   const send = () =>
     startTransition(async () => {
       setError(null);
+      setUnknown(false);
+      // Regulars: the number must be on the card; on their own phone they're in without a code.
+      if (mode === "regular") {
+        const res = await signInRegular({ branch: branchCode, phone });
+        if (!res.ok) {
+          if (res.code === "unknown_number") {
+            setUnknown(true);
+            setError(t.unknownNumber);
+          } else setError(res.fieldErrors?.phone ? t.invalidNumber : res.error);
+          return;
+        }
+        if (res.data.kind === "in") return onJoined(res.data.card);
+        setCode("");
+        setStep({ name: "code", phone: res.data.phone, codeLength: res.data.codeLength, devCode: res.data.devCode });
+        return;
+      }
       const result = await requestGuestCode({ branch: branchCode, phone });
       if (result.ok) {
         setCode("");
@@ -707,19 +749,22 @@ function JoinFlow({
     );
   }
 
+  // From the welcome screen the steps read centred like it; in the order sheet they stay compact.
+  const centred = !!mode && !compact;
+
   if (step.name !== "code") {
     return (
       <div className={wrap}>
         <form
           noValidate
-          className="grid gap-4"
+          className={cn("grid gap-4", centred && "text-center")}
           onSubmit={(e) => {
             e.preventDefault();
             send();
           }}
         >
           {mode && (
-            <div>
+            <div className={cn(centred && "mb-1")}>
               <p className="text-2xl font-semibold">{mode === "regular" ? t.welcomeBack : t.newTitle}</p>
               <p className="mt-1 text-base text-muted">{mode === "regular" ? t.signInHint : program ? t.visitsToReward(program.visits_required, program.reward_title) : t.joinHint}</p>
             </div>
@@ -743,38 +788,39 @@ function JoinFlow({
           <label htmlFor={compact ? "sheet-phone" : "phone"} className="text-lg font-semibold">
             {t.yourNumber}
           </label>
-          <div dir="ltr" className={cn("flex h-14 items-center overflow-hidden rounded-xl border-2 bg-surface transition-colors focus-within:border-brand", error ? "border-danger" : "border-line")}>
-            <span className="flex h-full items-center border-r border-line bg-canvas px-4 text-lg font-medium text-muted">+92</span>
-            <input
-              id={compact ? "sheet-phone" : "phone"}
-              type="tel"
-              inputMode="numeric"
-              autoComplete="tel-national"
-              placeholder="300 1234567"
-              value={phone}
-              onChange={(e) => {
-                const clean = e.target.value.replace(/[^\d\s]/g, "");
-                if (clean !== e.target.value) toast.warning(t.digitsOnly, { id: "digits-only", duration: 1800 });
-                setPhone(clean);
-                setError(null);
-              }}
-              maxLength={13}
-              aria-invalid={!!error || undefined}
-              aria-describedby="phone-hint"
-              className="h-full min-w-0 flex-1 bg-transparent px-4 text-xl tracking-wide outline-none placeholder:text-subtle"
-              autoFocus={mode !== "new"}
-            />
-          </div>
-          <p id="phone-hint" className={cn("text-sm", error ? "text-danger" : "text-muted")}>
-            {error ?? t.numberHint}
-          </p>
+          <PhoneInput
+            id={compact ? "sheet-phone" : "phone"}
+            size="lg"
+            invalid={!!error}
+            countryLabel={t.countryCode}
+            value={phone}
+            onValueChange={(v) => {
+              setPhone(v);
+              setError(null);
+              setUnknown(false);
+            }}
+            maxLength={16}
+            aria-describedby={error || !centred ? "phone-hint" : undefined}
+            autoFocus={mode !== "new"}
+          />
+          {/* The heading above already says a code is coming; only repeat it in the order sheet. */}
+          {(error || !centred) && (
+            <p id="phone-hint" className={cn("text-sm", error ? "text-danger" : "text-muted")}>
+              {error ?? t.numberHint}
+            </p>
+          )}
+          {unknown && onNewInstead && (
+            <button type="button" onClick={onNewInstead} className="mx-auto inline-flex items-center gap-1.5 text-base font-semibold text-brand">
+              <UserPlus className="size-5" /> {t.joinAsNew}
+            </button>
+          )}
           {mode !== "regular" && (
-            <Checkbox id={compact ? "sheet-optIn" : "optIn"} checked={optIn} onCheckedChange={setOptIn} className="[&_label]:text-sm">
+            <Checkbox id={compact ? "sheet-optIn" : "optIn"} className={cn("[&_label]:text-sm", centred && "text-start")} checked={optIn} onCheckedChange={setOptIn}>
               {t.optIn(card.restaurant.name)}
             </Checkbox>
           )}
-          <BigButton type="submit" loading={pending} disabled={phone.replace(/\D/g, "").length < 10}>
-            {t.sendCode}
+          <BigButton type="submit" loading={pending} disabled={!normalizePhone(phone)}>
+            {mode === "regular" ? t.signInContinue : t.sendCode}
           </BigButton>
           {onBack && (
             <button type="button" onClick={onBack} className="w-full py-2 text-base text-muted hover:text-ink">
@@ -787,10 +833,10 @@ function JoinFlow({
   }
 
   return (
-    <div className={wrap}>
+    <div className={cn(wrap, centred && "text-center")}>
       <p className="text-lg font-semibold">{t.enterCode}</p>
       <p className="mt-1 text-base text-muted" dir="ltr">
-        {t.sentTo(step.phone.replace(/^\+92/, "0"))}
+        {t.sentTo(formatPhone(step.phone))}
       </p>
       {step.devCode && (
         <Notice tone="brand" className="mt-4 text-sm">

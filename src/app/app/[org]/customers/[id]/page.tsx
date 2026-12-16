@@ -7,9 +7,11 @@ import { StampCard } from "@/components/loyalty/stamp-card";
 import { Badge, Card } from "@/components/ui/misc";
 import { Skeleton } from "@/components/ui/spinner";
 import { requireRestaurant } from "@/lib/auth/session";
+import { DEFAULT_BRAND_COLOR } from "@/lib/brand-color";
 import { formatDate, formatMoney } from "@/lib/format";
 import { getCurrentProgram } from "@/lib/loyalty/queries";
 import { createLogger } from "@/lib/logger";
+import { menuImageUrl } from "@/lib/menu-image";
 import { formatPkMobile } from "@/lib/phone";
 import { createClient } from "@/lib/supabase/server";
 import { CustomerName, VisitHistory, type VisitRow } from "./customer-detail";
@@ -63,7 +65,7 @@ async function Customer({ params }: { params: Promise<{ org: string; id: string 
       .limit(100),
     supabase.from("branches").select("id, name").eq("organization_id", orgId),
     getCurrentProgram(orgId),
-    supabase.from("organizations").select("brand_color").eq("id", orgId).single(),
+    supabase.from("organizations").select("brand_color, logo_path").eq("id", orgId).single(),
   ]);
   if (error) {
     log.error("could not load customer", { orgId, customerId: id, error });
@@ -122,7 +124,8 @@ async function Customer({ params }: { params: Promise<{ org: string; id: string 
               <p className="mb-4 font-semibold">Current card</p>
               <StampCard
                 restaurantName={ctx.restaurant.name}
-                brandColor={org_?.brand_color ?? "#0B8A5E"}
+                logoUrl={menuImageUrl(org_?.logo_path ?? null)}
+                brandColor={org_?.brand_color ?? DEFAULT_BRAND_COLOR}
                 rewardTitle={program.reward_title}
                 visitsRequired={staffCard.progress.visits_required}
                 stamps={staffCard.progress.stamps}

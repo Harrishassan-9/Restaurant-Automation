@@ -96,6 +96,33 @@
   color-scheme: dark;
 }
 
+/* Guest page in the restaurant's own colour (taken from its logo): set
+   --restaurant on a wrapper and every bg-brand / text-brand inside follows.
+   The colour is stored dark enough for white text; dark mode lightens it. */
+.restaurant-brand {
+  --brand: var(--restaurant);
+  --brand-hover: color-mix(in oklab, var(--restaurant) 86%, black);
+  --brand-soft: color-mix(in oklab, var(--restaurant) 12%, var(--surface));
+  --brand-ink: #ffffff;
+  --ring: color-mix(in oklab, var(--restaurant) 45%, transparent);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .restaurant-brand {
+    --brand: color-mix(in oklab, var(--restaurant) 65%, white);
+    --brand-hover: color-mix(in oklab, var(--restaurant) 55%, white);
+    --brand-soft: color-mix(in oklab, var(--restaurant) 22%, var(--surface));
+    --brand-ink: #14110d;
+    --ring: color-mix(in oklab, var(--restaurant) 55%, transparent);
+  }
+}
+:root[data-theme="dark"] .restaurant-brand {
+  --brand: color-mix(in oklab, var(--restaurant) 65%, white);
+  --brand-hover: color-mix(in oklab, var(--restaurant) 55%, white);
+  --brand-soft: color-mix(in oklab, var(--restaurant) 22%, var(--surface));
+  --brand-ink: #14110d;
+  --ring: color-mix(in oklab, var(--restaurant) 55%, transparent);
+}
+
 @theme inline {
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
@@ -232,10 +259,14 @@
   }
 }
 
-/* Themed scrollbars (Firefox + Chromium/WebKit) */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) transparent;
+/* Themed scrollbars. Firefox uses the standard properties; Chromium/WebKit use the
+   ::-webkit-scrollbar rules below. Chrome also honours the standard properties when set,
+   and on Windows that brings back the arrow buttons, so they're for Firefox only. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 *::-webkit-scrollbar {
   width: 10px;

@@ -80,12 +80,45 @@ export async function getGuestTable(branchCode: string, tableCode: string): Prom
   return (data as unknown as { id: string; label: string } | null) ?? null;
 }
 
-export async function getGuestOrders(branchCode: string, dinerId: string | null): Promise<GuestOrder[]> {
+/**
+ * The guest's orders. With a table code: only their open orders at that table,
+ * i.e. the current sitting (0021). Each table QR is its own sitting, and once
+ * staff close or cancel the last order the guest starts fresh.
+ */
+export async function getGuestOrders(branchCode: string, dinerId: string | null, tableCode?: string | null): Promise<GuestOrder[]> {
   if (!dinerId) return [];
-  const { data, error } = await createAdminClient().rpc("guest_orders", { p_branch_code: branchCode, p_diner: dinerId });
+  const { data, error } = await createAdminClient().rpc("guest_orders", {
+    p_branch_code: branchCode,
+    p_diner: dinerId,
+    ...(tableCode ? { p_table_code: tableCode } : {}),
+  });
   if (error) {
     log.error("guest_orders failed", { branchCode, error });
     return [];
   }
   return (data as unknown as GuestOrder[]) ?? [];
+}
+
+/** A bill the guest's card was stamped for (counter, waiter or a closed table order). */
+export interface GuestVisit {
+  id: string;
+  created_at: string;
+  bill_amount_minor: number;
+  result: "counted" | "below_minimum_spend" | "daily_limit_reached";
+  /** This stamp completed the card. */
+  reward_unlocked: boolean;
+  branch: string;
+  /** Set when the bill came from an order placed on the guest page. */
+  order_number: number | null;
+}
+
+/** The guest's last 10 stamped bills at this restaurant (0022), newest first. */
+export async function getGuestVisits(branchCode: string, dinerId: string | null): Promise<GuestVisit[]> {
+  if (!dinerId) return [];
+  const { data, error } = await createAdminClient().rpc("guest_visits", { p_branch_code: branchCode, p_diner: dinerId });
+  if (error) {
+    log.error("guest_visits failed", { branchCode, error });
+    return [];
+  }
+  return (data as unknown as GuestVisit[]) ?? [];
 }

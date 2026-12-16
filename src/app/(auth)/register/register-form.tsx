@@ -5,8 +5,8 @@ import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, fieldAria } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { NumericInput } from "@/components/ui/numeric-input";
-import { normalizePkMobile } from "@/lib/phone";
+import { normalizePhone } from "@/lib/phone";
+import { PhoneInput } from "@/components/ui/phone-input";
 import { Notice } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { CITIES, type RegisterInput } from "@/lib/validation/auth";
@@ -29,10 +29,10 @@ export function RegisterForm() {
 
   // Live checks once a field has been left; server errors still win.
   const phone = (values.phone ?? "").trim();
-  const phoneValid = !!phone && !!normalizePkMobile(phone);
+  const phoneValid = !!phone && !!normalizePhone(phone);
   const emailValid = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(values.email.trim());
   const live = {
-    phone: touched.phone && phone && !phoneValid ? "Enter a Pakistani mobile number, e.g. 0300 1234567" : undefined,
+    phone: touched.phone && phone && !phoneValid ? "Enter a valid mobile number, e.g. 0300 1234567" : undefined,
     email: touched.email && values.email.trim() && !emailValid ? "That doesn't look like an email address" : undefined,
   };
 
@@ -115,14 +115,13 @@ export function RegisterForm() {
           />
         </Field>
         <Field label="Mobile number" htmlFor="phone" optional error={errors.phone ?? live.phone} success={phoneValid ? "Looks good" : undefined}>
-          <NumericInput
+          <PhoneInput
             {...fieldAria("phone", errors.phone ?? live.phone)}
-            kind="phone"
+            invalid={!!(errors.phone ?? live.phone)}
             maxLength={16}
             value={values.phone ?? ""}
             onValueChange={set("phone")}
             onBlur={blur("phone")}
-            placeholder="0300 1234567"
           />
         </Field>
         </div>
