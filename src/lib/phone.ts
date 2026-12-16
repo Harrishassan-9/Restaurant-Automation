@@ -16,8 +16,14 @@ export function normalizePkMobile(input: string): string | null {
   return `+92${digits}`;
 }
 
-/** +923001234567 → "0300 1234567" */
+/**
+ * +923001234567 → "0300 1234567". Restaurant landlines read the local way too:
+ * +92512826121 → "051 2826121", UAN +9251111223344 → "051 111 223 344".
+ */
 export function formatPkMobile(e164: string): string {
   const local = e164.replace(/^\+92/, "0");
-  return local.length === 11 ? `${local.slice(0, 4)} ${local.slice(4)}` : e164;
+  if (/^03\d{9}$/.test(local)) return `${local.slice(0, 4)} ${local.slice(4)}`;
+  if (/^0\d{2}111\d{6}$/.test(local)) return `${local.slice(0, 3)} 111 ${local.slice(6, 9)} ${local.slice(9)}`;
+  if (/^0[1-9]\d{8,9}$/.test(local)) return `${local.slice(0, 3)} ${local.slice(3)}`;
+  return e164;
 }

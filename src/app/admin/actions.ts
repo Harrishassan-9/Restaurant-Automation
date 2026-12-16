@@ -4,12 +4,14 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { fail, fieldErrorsFrom, ok, type ActionResult } from "@/lib/action-result";
 import { requirePlatformAdmin } from "@/lib/auth/admin";
+import { stripe, syncInvoice } from "@/lib/billing/stripe";
 import { sendEmail } from "@/lib/email/send";
-import { adminAccessEmail } from "@/lib/email/templates";
+import { adminAccessEmail, invoiceReminderEmail } from "@/lib/email/templates";
 import { publicEnv } from "@/lib/env";
 import { createLogger } from "@/lib/logger";
 import { getRequestId } from "@/lib/request";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import { emailSchema } from "@/lib/validation/auth";
 import type { Json } from "@/types/database";
 
@@ -76,7 +78,22 @@ export async function resolveMessage(id: string): Promise<ActionResult<null>> {
     return fail("Couldn't update the message.");
   }
   await audit(null, admin.id, "admin.message.resolved", { id });
-  revalidatePath("/admin/messages");
+  // The sidebar count and Needs you change too.
+  revalidatePath("/admin", "layout");
+  return ok(null);
+}
+
+/** Puts a resolved message back in the open inbox (e.g. the sender wrote back). */
+export async function reopenMessage(id: string): Promise<ActionResult<null>> {
+  const admin = await requirePlatformAdmin();
+  if (!uuid.safeParse(id).success) return fail("Invalid message");
+  const { error } = await createAdminClient().from("contact_messages").update({ status: "open", resolved_at: null, resolved_by: null }).eq("id", id);
+  if (error) {
+    log.error("could not reopen message", { id, error });
+    return fail("Couldn't reopen the message.");
+  }
+  await audit(null, admin.id, "admin.message.reopened", { id });
+  revalidatePath("/admin", "layout");
   return ok(null);
 }
 
@@ -123,16 +140,18 @@ export interface AdminInviteSent {
  * email here. There is no self-service request; everyone else gets a 404 on /admin.
  * Creates the account if the person has never signed in, so they can sign in at once.
  */
-export async function inviteAdmin(input: { email: string }): Promise<ActionResult<AdminInviteSent>> {
+export async function inviteAdmin(input: { email: string; fullName: string }): Promise<ActionResult<AdminInviteSent>> {
   const admin = await requirePlatformAdmin();
   const l = log.child({ action: "invite_admin", adminId: admin.id, requestId: await getRequestId() });
-  const parsed = z.object({ email: emailSchema }).safeParse(input);
-  if (!parsed.success) return fail("Enter a valid email address.", { fieldErrors: fieldErrorsFrom(parsed.error) });
-  const { email } = parsed.data;
+  const parsed = z
+    .object({ email: emailSchema, fullName: z.string().trim().min(2, "Enter their full name").max(120) })
+    .safeParse(input);
+  if (!parsed.success) return fail("Please check the highlighted fields.", { fieldErrors: fieldErrorsFrom(parsed.error) });
+  const { email, fullName } = parsed.data;
 
   const db = createAdminClient();
   try {
-    const { data: profile, error: profileError } = await db.from("profiles").select("id").eq("email", email).maybeSingle();
+    const { data: profile, error: profileError } = await db.from("profiles").select("id, full_name").eq("email", email).maybeSingle();
     if (profileError) throw profileError;
 
     let userId = profile?.id;
@@ -151,6 +170,11 @@ export async function inviteAdmin(input: { email: string }): Promise<ActionResul
 
     const { error: grantError } = await db.from("platform_admins").upsert({ user_id: userId, note: `invited by ${admin.email}` });
     if (grantError) throw grantError;
+    // Never overwrite a name the person set themselves.
+    if (!profile?.full_name) {
+      const { error: nameError } = await db.from("profiles").update({ full_name: fullName }).eq("id", userId);
+      if (nameError) l.warn("could not set admin name", { userId, error: nameError });
+    }
     await auditUser(admin.id, "admin.access.invited", userId, { email });
 
     const appUrl = publicEnv().NEXT_PUBLIC_APP_URL;
@@ -185,4 +209,119 @@ export async function setUserSuspended(userId: string, suspended: boolean): Prom
   await auditUser(admin.id, suspended ? "admin.user.suspended" : "admin.user.restored", userId, { suspended });
   revalidatePath("/admin/users");
   return ok(null);
+}
+
+/** The admin's own display name (sidebar, greeting, audit trail). */
+export async function updateAdminProfile(input: { fullName: string }): Promise<ActionResult<null>> {
+  const admin = await requirePlatformAdmin();
+  const parsed = z.object({ fullName: z.string().trim().min(2, "Enter your full name").max(120) }).safeParse(input);
+  if (!parsed.success) return fail("Please check the highlighted fields.", { fieldErrors: fieldErrorsFrom(parsed.error) });
+
+  // The signed-in client, so RLS and the column grants still apply to this write.
+  const { error } = await (await createClient()).from("profiles").update({ full_name: parsed.data.fullName }).eq("id", admin.id);
+  if (error) {
+    log.error("admin profile update failed", { adminId: admin.id, error, requestId: await getRequestId() });
+    return fail("Couldn't save your name.");
+  }
+  log.info("admin profile updated", { adminId: admin.id });
+  revalidatePath("/admin", "layout");
+  return ok(null);
+}
+
+// -----------------------------------------------------------------------------
+// Invoices
+// -----------------------------------------------------------------------------
+
+/** Demo invoices written by the seed scripts never existed in Stripe. */
+const isSeedInvoice = (id: string) => id.startsWith("in_seed_");
+const invoiceId = z.string().regex(/^in_[A-Za-z0-9_-]+$/);
+
+async function loadInvoice(id: string) {
+  const { data, error } = await createAdminClient()
+    .from("invoices")
+    .select("id, organization_id, number, status, amount_due_minor, currency, hosted_invoice_url, organizations(name)")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+/**
+ * Records a payment made outside Stripe (bank transfer, cash). Real invoices are
+ * marked paid in Stripe so both sides agree; seeded demo invoices only locally.
+ */
+export async function markInvoicePaid(id: string): Promise<ActionResult<null>> {
+  const admin = await requirePlatformAdmin();
+  const l = log.child({ action: "mark_invoice_paid", invoiceId: id, adminId: admin.id, requestId: await getRequestId() });
+  if (!invoiceId.safeParse(id).success) return fail("Invalid invoice");
+
+  try {
+    const invoice = await loadInvoice(id);
+    if (!invoice) return fail("Invoice not found.");
+    if (invoice.status !== "open") return fail("Only open invoices can be marked as paid.");
+
+    if (isSeedInvoice(id)) {
+      const { error } = await createAdminClient()
+        .from("invoices")
+        .update({ status: "paid", amount_paid_minor: invoice.amount_due_minor, paid_at: new Date().toISOString() })
+        .eq("id", id);
+      if (error) throw error;
+    } else {
+      const done = l.time("stripe.invoices.pay");
+      const paid = await stripe().invoices.pay(id, { paid_out_of_band: true });
+      done();
+      await syncInvoice(paid, invoice.organization_id, "admin.mark_paid");
+    }
+    await audit(invoice.organization_id, admin.id, "admin.invoice.marked_paid", { invoice: id });
+    l.info("invoice marked paid");
+    revalidatePath("/admin", "layout");
+    return ok(null);
+  } catch (err) {
+    l.error("could not mark invoice paid", { error: err });
+    return fail("Couldn't mark this invoice as paid.");
+  }
+}
+
+/** Emails the restaurant owner a reminder with the Stripe payment link. */
+export async function sendInvoiceReminder(id: string): Promise<ActionResult<{ emailed: boolean }>> {
+  const admin = await requirePlatformAdmin();
+  const l = log.child({ action: "invoice_reminder", invoiceId: id, adminId: admin.id, requestId: await getRequestId() });
+  if (!invoiceId.safeParse(id).success) return fail("Invalid invoice");
+
+  try {
+    const invoice = await loadInvoice(id);
+    if (!invoice) return fail("Invoice not found.");
+    if (invoice.status !== "open") return fail("This invoice is already settled.");
+
+    const db = createAdminClient();
+    const { data: owner, error } = await db
+      .from("organization_members")
+      .select("user_id")
+      .eq("organization_id", invoice.organization_id)
+      .eq("role", "owner")
+      .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    const { data: profile } = owner ? await db.from("profiles").select("email").eq("id", owner.user_id).maybeSingle() : { data: null };
+    const to = profile?.email;
+    if (!to) return fail("This restaurant has no owner email.");
+
+    const amount = new Intl.NumberFormat("en-US", { style: "currency", currency: invoice.currency.toUpperCase() }).format(invoice.amount_due_minor / 100);
+    const { delivered } = await sendEmail(
+      invoiceReminderEmail({
+        to,
+        restaurantName: (invoice.organizations as { name: string } | null)?.name ?? "your restaurant",
+        number: invoice.number ?? invoice.id,
+        amount,
+        url: invoice.hosted_invoice_url,
+        appUrl: publicEnv().NEXT_PUBLIC_APP_URL,
+      }),
+    );
+    await audit(invoice.organization_id, admin.id, "admin.invoice.reminder_sent", { invoice: id, emailed: delivered });
+    l.info("invoice reminder", { emailed: delivered });
+    return ok({ emailed: delivered });
+  } catch (err) {
+    l.error("could not send invoice reminder", { error: err });
+    return fail("Couldn't send the reminder.");
+  }
 }

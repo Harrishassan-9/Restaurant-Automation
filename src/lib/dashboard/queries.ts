@@ -52,7 +52,7 @@ export async function getOverview(orgId: string): Promise<OverviewStats> {
       .eq("organization_id", orgId)
       .is("voided_at", null)
       .order("created_at", { ascending: false })
-      .limit(8),
+      .limit(25),
   ]);
 
   const firstError = [members, newMembers, returning, visits, stamped, unlocked, redeemed, atRisk, recent].find((r) => r.error)?.error;
@@ -89,4 +89,38 @@ export async function getAlmostThere(orgId: string, limit = 5): Promise<AlmostTh
     return { total: 0, rows: [] };
   }
   return { total: Number(data?.[0]?.total_count ?? 0), rows: data ?? [] };
+}
+
+export interface Attention {
+  newOrders: number;
+  unhappy: { id: string; rating: number; comment: string | null; created_at: string; customer: { display_name: string | null; phone_e164: string } | null }[];
+  daily: { day: string; visits: number; new_members: number; rewards_unlocked: number; rewards_redeemed: number }[];
+}
+
+/** Dashboard extras: orders waiting, recent unhappy feedback and 30 days of daily totals. */
+export async function getAttention(orgId: string): Promise<Attention> {
+  const supabase = await createClient();
+  const [orders, feedback, daily] = await Promise.all([
+    supabase.from("orders").select("id", { count: "exact", head: true }).eq("organization_id", orgId).eq("status", "placed"),
+    supabase
+      .from("feedback")
+      .select("id, rating, comment, created_at, customer:customers(display_name, phone_e164)")
+      .eq("organization_id", orgId)
+      .lte("rating", 3)
+      .gte("created_at", daysAgo(7))
+      .order("created_at", { ascending: false })
+      .limit(10),
+    supabase.rpc("restaurant_daily_stats", { p_org: orgId, p_days: 30 }),
+  ]);
+  for (const res of [orders, feedback, daily]) {
+    if (res.error) {
+      log.error("attention query failed", { orgId, error: res.error });
+      throw res.error;
+    }
+  }
+  return {
+    newOrders: orders.count ?? 0,
+    unhappy: (feedback.data ?? []) as Attention["unhappy"],
+    daily: daily.data ?? [],
+  };
 }

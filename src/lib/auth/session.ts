@@ -1,4 +1,5 @@
 import "server-only";
+import { io } from "next/cache";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
@@ -30,6 +31,8 @@ export interface SessionUser {
 
 /** The signed-in restaurant user, or null. Deduplicated per request. */
 export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
+  // getClaims() checks token expiry with Date.now(): io() keeps it out of prerendering.
+  await io();
   const supabase = await createClient();
   const { data, error } = await supabase.auth.getClaims();
   if (error) log.warn("getClaims failed", { error });

@@ -18,7 +18,8 @@ export interface FieldProps {
 /** Label + control + hint/error, with ids wired for screen readers. */
 export function Field({ label, htmlFor, hint, error, success, optional, className, children }: FieldProps) {
   return (
-    <div className={cn("grid gap-1.5", className)}>
+    // content-start: next to a taller field (one showing a hint), keep label and control together.
+    <div className={cn("grid content-start gap-1.5", className)}>
       <Label.Root htmlFor={htmlFor} className="flex items-baseline justify-between text-[13px] font-medium text-ink">
         {label}
         {optional && <span className="text-xs font-normal text-subtle">Optional</span>}

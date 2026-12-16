@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import { Skeleton } from "@/components/ui/spinner";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppSidebar } from "./_shell/app-sidebar";
+import { AppTopbar } from "./_shell/app-topbar";
 
 export default function RestaurantLayout({ children, params }: LayoutProps<"/app/[org]">) {
   return (
@@ -8,9 +10,17 @@ export default function RestaurantLayout({ children, params }: LayoutProps<"/app
       <Suspense fallback={<SidebarSkeleton />}>
         <AppSidebar params={params} />
       </Suspense>
-      <main className="min-w-0 flex-1">
-        <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-10">{children}</div>
-      </main>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Suspense fallback={<div className="hidden h-14 border-b border-line lg:block print:hidden" />}>
+          <AppTopbar />
+        </Suspense>
+        <main className="flex-1">
+          {/* Dashboard cards use tooltips, so the page content needs the provider too. */}
+          <TooltipProvider>
+            <div className="mx-auto w-full max-w-[1640px] px-4 py-6 sm:px-6 lg:px-10 lg:py-8">{children}</div>
+          </TooltipProvider>
+        </main>
+      </div>
     </div>
   );
 }
@@ -19,9 +29,10 @@ function SidebarSkeleton() {
   return (
     <>
       <div className="h-14 border-b border-line bg-surface lg:hidden" />
-      <aside className="hidden w-64 shrink-0 flex-col gap-3 border-r border-line bg-surface p-4 lg:flex">
+      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-3 border-r border-line bg-surface p-4 lg:flex">
         <Skeleton className="h-11 w-full" />
-        <div className="mt-4 grid gap-2">
+        <Skeleton className="h-9 w-full" />
+        <div className="mt-2 grid gap-2">
           {Array.from({ length: 6 }, (_, i) => (
             <Skeleton key={i} className="h-9 w-full" />
           ))}
