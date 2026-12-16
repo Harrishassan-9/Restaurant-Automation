@@ -1,6 +1,5 @@
-import { BarChart3, Check, CreditCard, Gift, LockKeyhole, QrCode, RotateCcw, Stamp, Users } from "lucide-react";
+import { BarChart3, Check, Gift, LockKeyhole, QrCode, RotateCcw, Stamp, Users } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { StampCard } from "@/components/loyalty/stamp-card";
@@ -129,7 +128,7 @@ async function Paywall({
       </section>
 
       {/* Band 3: what's included + the maths */}
-      <section className="border-b border-line bg-surface">
+      <section className="bg-surface">
         <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-8 lg:grid-cols-2">
           <div>
             <h2 className="text-xl font-semibold tracking-tight">Everything included</h2>
@@ -149,7 +148,7 @@ async function Paywall({
             <dl className="mt-5 grid gap-3 text-sm">
               <div className="flex justify-between">
                 <dt className="text-muted">Average table bill</dt>
-                <dd className="font-medium tabular-nums">Rs 3,500</dd>
+                <dd className="font-medium tabular-nums">Rs 6,000</dd>
               </div>
               <div className="flex justify-between">
                 <dt className="text-muted">Extra returning tables a week</dt>
@@ -157,29 +156,14 @@ async function Paywall({
               </div>
               <div className="flex justify-between border-t border-line pt-3">
                 <dt className="text-muted">Extra revenue a month</dt>
-                <dd className="font-semibold tabular-nums text-success">≈ Rs 60,000</dd>
+                <dd className="font-semibold tabular-nums text-success">≈ Rs 103,000</dd>
               </div>
               <div className="flex justify-between">
                 <dt className="text-muted">Regulars Pro</dt>
                 <dd className="font-medium tabular-nums">{price} ≈ Rs {Math.round((proPrice / 100) * 280).toLocaleString("en-PK")}</dd>
               </div>
             </dl>
-            <p className="mt-4 text-xs text-subtle">Illustration at Rs 280 per USD. Your dashboard tracks the real repeat revenue.</p>
           </Card>
-        </div>
-      </section>
-
-      {/* Band 4: decide */}
-      <section>
-        <div className="mx-auto flex max-w-6xl flex-col items-center gap-4 px-4 py-12 text-center sm:px-8">
-          <CreditCard className="size-6 text-brand" />
-          <p className="text-lg font-semibold">Ready when you are</p>
-          <div className="w-full max-w-xs">
-            <GoLiveButton slug={org} label="Go live now" />
-          </div>
-          <Link href={`/app/${org}`} className="text-sm font-medium text-muted underline-offset-4 hover:text-ink hover:underline">
-            Look around the dashboard first
-          </Link>
         </div>
       </section>
     </div>

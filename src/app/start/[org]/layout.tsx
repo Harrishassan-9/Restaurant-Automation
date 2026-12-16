@@ -29,5 +29,5 @@ export default function StartLayout({ children, params }: LayoutProps<"/start/[o
 async function HeaderAccount({ params }: { params: Promise<{ org: string }> }) {
   const { org } = await params;
   const ctx = await requireRestaurant(org);
-  return <AccountMenu slug={org} email={ctx.user.email} restaurantName={ctx.restaurant.name} />;
+  return <AccountMenu email={ctx.user.email} restaurantName={ctx.restaurant.name} />;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Cake, Clock, CreditCard, Gift, LogOut, QrCode, Receipt, Ticket, UserPlus, UtensilsCrossed, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, Cake, Clock, CreditCard, Gift, LogOut, QrCode, Receipt, Repeat, Ticket, UserPlus, UtensilsCrossed, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { LogoMark } from "@/components/brand/logo";
 import { StampCard } from "@/components/loyalty/stamp-card";
@@ -14,7 +14,8 @@ import { toast } from "@/components/ui/toaster";
 import { formatDate, formatMoney, formatRelativeDays } from "@/lib/format";
 import type { GuestCard } from "@/lib/guest/card";
 import type { GuestMenuCategory, GuestOrder } from "@/lib/guest/ordering";
-import { cn } from "@/lib/utils";
+import { menuImageUrl } from "@/lib/menu-image";
+import { cn, initials } from "@/lib/utils";
 import { checkInAgain, guestSignOut, placeOrder, refreshGuestCard, refreshOrders, requestGuestCode, verifyGuest } from "./actions";
 import { BirthdayCard, FeedbackCard, GuestOrders, ReferralCard } from "./guest-extras";
 import { CartBar, GuestMenu, Stepper, type Cart } from "./guest-menu";
@@ -26,6 +27,7 @@ const LANG_COOKIE = "guest_lang";
 
 type Step = { name: "intro" } | { name: "phone" } | { name: "code"; phone: string; codeLength: number; devCode?: string };
 type Tab = "card" | "menu" | "orders";
+type Entry = "welcome" | "new" | "regular";
 
 interface Props {
   branchCode: string;
@@ -47,6 +49,10 @@ export function GuestExperience({ branchCode, initialCard, remembered: initialRe
   const [card, setCard] = useState(initialCard);
   const [remembered, setRemembered] = useState(initialRemembered);
   const [step, setStep] = useState<Step>({ name: "intro" });
+  // Someone we don't recognise is asked first: new here, or a regular? Known devices skip this.
+  // "Just show me the menu": the visit stays menu + orders, even after verifying to order.
+  const [browseOnly, setBrowseOnly] = useState(false);
+  const [entry, setEntry] = useState<Entry | null>(() => (!initialRemembered && !initialCard.member && initialCard.program ? "welcome" : null));
   const [limitReached, setLimitReached] = useState(false);
   const [justStamped, setJustStamped] = useState<number | undefined>();
   const [lang, setLang] = useState<Lang>(initialLang);
@@ -123,13 +129,68 @@ export function GuestExperience({ branchCode, initialCard, remembered: initialRe
   const cartTotal = cartLines.reduce((n, l) => n + l.qty * l.item.priceMinor, 0);
 
   const tabs: { id: Tab; label: string; icon: LucideIcon; badge?: number }[] = [
-    { id: "card", label: t.tabCard, icon: Gift },
+    ...(browseOnly ? [] : [{ id: "card" as const, label: t.tabCard, icon: Gift }]),
     ...(menu.length > 0 || table ? [{ id: "menu" as const, label: t.tabMenu, icon: UtensilsCrossed }] : []),
     ...(table || orders.length > 0 ? [{ id: "orders" as const, label: t.tabOrders, icon: Receipt, badge: orders.filter(isOpen).length || undefined }] : []),
   ];
 
   return (
-    <Shell card={card} t={t} lang={lang} onLang={chooseLang} table={table} bottomPad={tab === "menu" && cartCount > 0}>
+    <Shell card={card} t={t} lang={lang} onLang={chooseLang} table={table} minimal={entry === "welcome"} bottomPad={!entry && tab === "menu" && cartCount > 0}>
+      {entry === "welcome" ? (
+        <WelcomeGate
+          card={card}
+          t={t}
+          table={table}
+          rtl={lang === "ur"}
+          hasMenu={menu.length > 0}
+          onPick={(mode) => {
+            setEntry(mode);
+            setStep({ name: "phone" });
+          }}
+          onMenu={() => {
+            setBrowseOnly(true);
+            setEntry(null);
+            setTab("menu");
+          }}
+        />
+      ) : entry ? (
+        <JoinFlow
+          card={card}
+          t={t}
+          step={step}
+          setStep={setStep}
+          branchCode={branchCode}
+          remembered={false}
+          refCode={refCode}
+          mode={entry}
+          onBack={() => {
+            setEntry("welcome");
+            setStep({ name: "intro" });
+          }}
+          onJoined={(next, limit) => {
+            if (limit) setLimitReached(true);
+            lastVisitAt.current = next.member?.last_visit?.created_at ?? null;
+            setRemembered(true);
+            setCard(next);
+            setEntry(null);
+            // At a table the next thing they want is the menu; otherwise their card and code.
+            setTab(table && menu.length > 0 ? "menu" : "card");
+          }}
+        />
+      ) : (
+        <>
+      {browseOnly && !card.member && (
+        <button
+          type="button"
+          onClick={() => {
+            setBrowseOnly(false);
+            setEntry("welcome");
+          }}
+          className="inline-flex items-center gap-2 self-start py-1 text-base font-medium text-muted transition-colors hover:text-ink"
+        >
+          <ArrowLeft className={cn("size-5", lang === "ur" && "rotate-180")} /> {t.back}
+        </button>
+      )}
       {tabs.length > 1 && (
         <nav role="tablist" aria-label={card.restaurant.name} className="grid grid-flow-col gap-1 rounded-2xl border border-line bg-surface p-1">
           {tabs.map(({ id, label, icon: Icon, badge }) => (
@@ -204,7 +265,10 @@ export function GuestExperience({ branchCode, initialCard, remembered: initialRe
         </>
       )}
 
-      {tab === "menu" && canOrder && <CartBar count={cartCount} totalMinor={cartTotal} t={t} onOpen={() => setCartOpen(true)} />}
+        </>
+      )}
+
+      {!entry && tab === "menu" && canOrder && <CartBar count={cartCount} totalMinor={cartTotal} t={t} onOpen={() => setCartOpen(true)} />}
 
       <OrderSheet
         open={cartOpen}
@@ -251,6 +315,7 @@ function Shell({
   lang,
   onLang,
   table,
+  minimal,
   bottomPad,
   children,
 }: {
@@ -259,18 +324,25 @@ function Shell({
   lang: Lang;
   onLang: (l: Lang) => void;
   table: { label: string } | null;
+  /** Welcome screen: its heading already names the restaurant and table. */
+  minimal?: boolean;
   bottomPad: boolean;
   children: ReactNode;
 }) {
+  // Branches are often named "Daily Delhi · Islamabad": don't say the restaurant twice.
+  const name = card.restaurant.name;
+  const branch = card.branch.name.startsWith(name) ? card.branch.name.slice(name.length).replace(/^[\s·,-]+/, "") : card.branch.name;
+  const where = [branch, table ? t.table(table.label) : ""].filter(Boolean).join(" · ");
   return (
     <div dir={lang === "ur" ? "rtl" : "ltr"} lang={lang === "roman" ? "ur-Latn" : lang} className={cn("mx-auto flex min-h-dvh max-w-md flex-col px-4 pt-0", bottomPad ? "pb-28" : "pb-8", lang === "ur" && "leading-loose")}>
-      <header className="sticky top-0 z-20 -mx-4 mb-4 flex items-center gap-3 border-b border-line bg-canvas/95 px-4 py-2.5 backdrop-blur">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-base font-semibold">{card.restaurant.name}</p>
-          <p className="truncate text-sm text-muted">
-            {card.branch.name}
-            {table ? ` · ${t.table(table.label)}` : ""}
-          </p>
+      <header className={cn("sticky top-0 z-20 -mx-4 mb-4 flex items-center gap-3 px-4 py-2.5", minimal ? "justify-center bg-transparent pt-4" : "border-b border-line bg-canvas/95 backdrop-blur")}>
+        <div className={cn("min-w-0 flex-1", minimal && "hidden")}>
+          {minimal ? null : (
+            <>
+              <p className="truncate text-base font-semibold">{name}</p>
+              {where && <p className="truncate text-sm text-muted">{where}</p>}
+            </>
+          )}
         </div>
         <div dir="ltr" role="group" aria-label="Language" className="flex shrink-0 rounded-full border border-line bg-surface p-0.5 text-[13px]">
           {LANGS.map((l) => (
@@ -287,9 +359,9 @@ function Shell({
         </div>
       </header>
 
-      <div className="grid gap-4">{children}</div>
+      <div className={cn("grid gap-4", minimal && "flex-1")}>{children}</div>
 
-      <div className="mt-auto flex items-center justify-between pt-10 text-sm text-subtle">
+      <div className={cn("mt-auto flex items-center pt-10 text-sm text-subtle", minimal ? "justify-center" : "justify-between")}>
         <span className="flex items-center gap-1.5">
           {t.poweredBy} <LogoMark className="size-4" /> <span className="font-medium text-muted">Regulars</span>
         </span>
@@ -440,6 +512,100 @@ function OrderSheet({
 }
 
 // -----------------------------------------------------------------------------
+// Welcome: new here or a regular?
+// -----------------------------------------------------------------------------
+
+function WelcomeGate({
+  card,
+  t,
+  table,
+  rtl,
+  hasMenu,
+  onPick,
+  onMenu,
+}: {
+  card: GuestCard;
+  t: Strings;
+  table: { label: string } | null;
+  rtl: boolean;
+  hasMenu: boolean;
+  onPick: (mode: "new" | "regular") => void;
+  onMenu: () => void;
+}) {
+  const program = card.program;
+  const logo = menuImageUrl(card.restaurant.logo_path);
+  const choices = [
+    // Regulars first: most scans at a restaurant come from people who've been before.
+    { mode: "regular" as const, icon: Repeat, title: t.imRegular, hint: t.imRegularHint },
+    { mode: "new" as const, icon: UserPlus, title: t.imNew, hint: t.imNewHint },
+  ];
+  return (
+    <div className="relative flex h-full flex-col items-center justify-center pb-6 text-center">
+      {/* Soft brand glow behind the greeting */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-10 -z-10 mx-auto aspect-square max-w-80 rounded-full bg-brand/10 blur-3xl" />
+
+      <div className="flex flex-col items-center animate-fade-up">
+        {logo ? (
+          // eslint-disable-next-line @next/next/no-img-element -- storage URL, same as menu photos
+          <img src={logo} alt={card.restaurant.name} className="size-20 rounded-[26px] border border-line bg-surface object-cover shadow-card" />
+        ) : (
+          <span className="flex size-20 items-center justify-center rounded-[26px] bg-brand text-[26px] font-semibold tracking-tight text-brand-ink shadow-card">
+            {initials(card.restaurant.name)}
+          </span>
+        )}
+        {table && (
+          <p className="mt-6 inline-flex items-center gap-1.5 text-sm font-medium text-brand">
+            <span className="size-1.5 rounded-full bg-brand" /> {t.table(table.label)}
+          </p>
+        )}
+        <h1 className={cn("max-w-xs text-balance text-[30px] font-semibold leading-[1.15] tracking-tight", table ? "mt-2" : "mt-6")}>{t.welcomeTo(card.restaurant.name)}</h1>
+        {program && (
+          <p className="mt-3 flex max-w-xs items-center justify-center gap-2 text-balance text-base text-muted">
+            <Gift className="size-4 shrink-0 text-accent" /> {t.visitsForReward(program.visits_required)}
+          </p>
+        )}
+      </div>
+
+      <p className="mt-10 text-sm font-medium text-muted animate-fade-up [animation-delay:80ms]">{t.welcomeAsk}</p>
+      <div className="mt-3 grid w-full gap-3 animate-fade-up [animation-delay:120ms]">
+        {choices.map(({ mode, icon: Icon, title, hint }) => {
+          const primary = mode === "regular";
+          return (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => onPick(mode)}
+              className={cn(
+                "flex min-h-[84px] w-full items-center gap-4 rounded-3xl px-5 text-start shadow-card transition-transform active:scale-[0.98]",
+                primary ? "bg-brand text-brand-ink" : "border border-line bg-surface",
+              )}
+            >
+              <span className={cn("flex size-12 shrink-0 items-center justify-center rounded-full", primary ? "bg-white/15" : "bg-brand-soft text-brand")}>
+                <Icon className="size-6" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[17px] font-semibold leading-tight">{title}</span>
+                <span className={cn("mt-1 block text-sm leading-snug", primary ? "opacity-85" : "text-muted")}>{hint}</span>
+              </span>
+              <ArrowRight className={cn("size-5 shrink-0", primary ? "opacity-85" : "text-subtle", rtl && "rotate-180")} />
+            </button>
+          );
+        })}
+      </div>
+
+      {hasMenu && (
+        <button
+          type="button"
+          onClick={onMenu}
+          className="mt-6 inline-flex items-center gap-1.5 py-2 text-base font-medium text-muted transition-colors hover:text-ink animate-fade-up [animation-delay:160ms]"
+        >
+          {t.justMenu} <ArrowRight className={cn("size-4", rtl && "rotate-180")} />
+        </button>
+      )}
+    </div>
+  );
+}
+// -----------------------------------------------------------------------------
 // Joining the card (phone → code)
 // -----------------------------------------------------------------------------
 
@@ -452,6 +618,8 @@ function JoinFlow({
   remembered,
   refCode,
   compact,
+  mode,
+  onBack,
   onJoined,
 }: {
   card: GuestCard;
@@ -462,10 +630,14 @@ function JoinFlow({
   remembered: boolean;
   refCode: string | null;
   compact?: boolean;
+  /** Came from the welcome screen: new guests also give a name, regulars just sign in. */
+  mode?: "new" | "regular";
+  onBack?: () => void;
   onJoined: (card: GuestCard, limitReached?: boolean) => void;
 }) {
   const program = card.program;
   const [phone, setPhone] = useState("");
+  const [name, setName] = useState("");
   const [optIn, setOptIn] = useState(false);
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -487,7 +659,7 @@ function JoinFlow({
     if (step.name !== "code" || value.length !== step.codeLength) return;
     startTransition(async () => {
       setError(null);
-      const result = await verifyGuest({ branch: branchCode, phone: step.phone, code: value, marketingOptIn: optIn, ref: refCode ?? undefined });
+      const result = await verifyGuest({ branch: branchCode, phone: step.phone, code: value, marketingOptIn: optIn, ref: refCode ?? undefined, name: mode === "new" ? name : undefined });
       if (result.ok) onJoined(result.data.card, result.data.limitReached);
       else {
         setError(result.error);
@@ -546,6 +718,28 @@ function JoinFlow({
             send();
           }}
         >
+          {mode && (
+            <div>
+              <p className="text-2xl font-semibold">{mode === "regular" ? t.welcomeBack : t.newTitle}</p>
+              <p className="mt-1 text-base text-muted">{mode === "regular" ? t.signInHint : program ? t.visitsToReward(program.visits_required, program.reward_title) : t.joinHint}</p>
+            </div>
+          )}
+          {mode === "new" && (
+            <div className="grid gap-2">
+              <label htmlFor="guest-name" className="text-lg font-semibold">
+                {t.yourName} <span className="text-sm font-normal text-subtle">({t.optional})</span>
+              </label>
+              <input
+                id="guest-name"
+                autoComplete="given-name"
+                placeholder={t.namePlaceholder}
+                maxLength={40}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="h-14 rounded-xl border-2 border-line bg-surface px-4 text-lg outline-none transition-colors placeholder:text-subtle focus:border-brand"
+              />
+            </div>
+          )}
           <label htmlFor={compact ? "sheet-phone" : "phone"} className="text-lg font-semibold">
             {t.yourNumber}
           </label>
@@ -568,18 +762,25 @@ function JoinFlow({
               aria-invalid={!!error || undefined}
               aria-describedby="phone-hint"
               className="h-full min-w-0 flex-1 bg-transparent px-4 text-xl tracking-wide outline-none placeholder:text-subtle"
-              autoFocus
+              autoFocus={mode !== "new"}
             />
           </div>
           <p id="phone-hint" className={cn("text-sm", error ? "text-danger" : "text-muted")}>
             {error ?? t.numberHint}
           </p>
-          <Checkbox id={compact ? "sheet-optIn" : "optIn"} checked={optIn} onCheckedChange={setOptIn} className="[&_label]:text-sm">
-            {t.optIn(card.restaurant.name)}
-          </Checkbox>
+          {mode !== "regular" && (
+            <Checkbox id={compact ? "sheet-optIn" : "optIn"} checked={optIn} onCheckedChange={setOptIn} className="[&_label]:text-sm">
+              {t.optIn(card.restaurant.name)}
+            </Checkbox>
+          )}
           <BigButton type="submit" loading={pending} disabled={phone.replace(/\D/g, "").length < 10}>
             {t.sendCode}
           </BigButton>
+          {onBack && (
+            <button type="button" onClick={onBack} className="w-full py-2 text-base text-muted hover:text-ink">
+              {t.back}
+            </button>
+          )}
         </form>
       </div>
     );

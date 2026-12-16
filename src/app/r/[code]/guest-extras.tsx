@@ -1,6 +1,6 @@
 "use client";
 
-import { Cake, Check, ChefHat, Copy, FileText, HandPlatter, Receipt, Send, Star, UserPlus } from "lucide-react";
+import { Cake, Check, ChefHat, Copy, CreditCard, FileText, HandPlatter, Receipt, Send, Star, UserPlus } from "lucide-react";
 import { useState, useSyncExternalStore, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
@@ -90,7 +90,17 @@ export function GuestOrders({ orders, t, branchCode }: { orders: GuestOrder[]; t
                 {formatMoney(o.total_minor)}
               </span>
             </div>
-            {o.status !== "closed" && o.status !== "cancelled" && <p className="mt-1 text-sm text-muted">{t.taxNote}</p>}
+            {o.status !== "closed" && o.status !== "cancelled" && (
+              <>
+                <p className="mt-1 text-sm text-muted">{t.taxNote}</p>
+                {/* Not built yet (needs a licensed payment partner): shown so guests know it's coming, never clickable. */}
+                <div aria-disabled="true" className="relative mt-5 flex h-14 cursor-not-allowed items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line-strong bg-surface-2/60 text-[17px] font-semibold text-muted">
+                  <span className="absolute -top-2.5 end-4 rounded-full bg-accent px-2 py-0.5 text-[11px] font-semibold text-white shadow-card">{t.liveSoon}</span>
+                  <CreditCard className="size-5" /> {t.payHere}
+                </div>
+                <p className="mt-2 text-center text-sm text-subtle">{t.payHereHint}</p>
+              </>
+            )}
             {o.invoice_no && (
               <Button asChild variant="secondary" className="mt-4 h-12 w-full rounded-xl text-base">
                 <a href={`/r/${branchCode}/invoice/${o.id}`} target="_blank" rel="noreferrer">

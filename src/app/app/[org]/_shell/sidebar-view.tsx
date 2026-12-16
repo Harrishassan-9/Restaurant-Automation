@@ -3,6 +3,7 @@
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import {
   Check,
+  ChevronDown,
   ChevronsUpDown,
   CreditCard,
   Gift,
@@ -55,6 +56,25 @@ import { setActiveBranch } from "./actions";
 
 const noop = () => () => {};
 
+// Folded nav groups: a per-browser convenience, so localStorage is enough (and may be unavailable).
+const FOLD_KEY = "sidebar-folded";
+const FOLD_EVENT = "regulars:sidebar-folded";
+const subscribeFolded = (cb: () => void) => {
+  window.addEventListener(FOLD_EVENT, cb);
+  window.addEventListener("storage", cb);
+  return () => {
+    window.removeEventListener(FOLD_EVENT, cb);
+    window.removeEventListener("storage", cb);
+  };
+};
+const readFolded = () => {
+  try {
+    return localStorage.getItem(FOLD_KEY) ?? "";
+  } catch {
+    return "";
+  }
+};
+
 interface NavItem {
   href: string;
   label: string;
@@ -85,6 +105,18 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
   const [paletteOpen, setPaletteOpen] = useState(false);
   const isMac = useSyncExternalStore(noop, () => /Mac|iPhone|iPad/.test(navigator.userAgent), () => false);
   const displayName = user.name ?? user.email;
+  // Server render shows every group open; the saved choice applies right after hydration.
+  const foldedRaw = useSyncExternalStore(subscribeFolded, readFolded, () => "");
+  const folded = new Set(foldedRaw ? foldedRaw.split("|") : []);
+  const toggleGroup = (label: string) => {
+    const next = new Set(folded);
+    if (next.has(label)) next.delete(label);
+    else next.add(label);
+    try {
+      localStorage.setItem(FOLD_KEY, [...next].join("|"));
+    } catch {}
+    window.dispatchEvent(new Event(FOLD_EVENT));
+  };
 
   // Remember the last opened restaurant for /app.
   useEffect(() => {
@@ -311,15 +343,29 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
       {groups.map((g, i) => {
         const shown = g.items.filter((it) => it.show);
         if (!shown.length) return null;
+        // The group holding the current page never folds, so you can always see where you are.
+        const isFolded = !compact && !!g.label && folded.has(g.label) && !shown.some((it) => isActive(it.href));
         return (
-          <div key={g.label ?? i} className="grid gap-0.5">
+          <div key={g.label ?? i} className="grid">
             {g.label &&
               (compact ? (
                 <span aria-hidden="true" className="mx-auto my-1 h-px w-6 bg-line" />
               ) : (
-                <p className="px-3 pb-1 pt-1 text-xs font-medium text-subtle">{g.label}</p>
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(g.label!)}
+                  aria-expanded={!isFolded}
+                  className="group/fold flex items-center justify-between rounded-md px-3 pb-1 pt-1 text-xs font-medium text-subtle transition-colors hover:text-ink"
+                >
+                  {g.label}
+                  <ChevronDown className={cn("size-3.5 transition-transform duration-300", isFolded && "-rotate-90")} />
+                </button>
               ))}
-            {shown.map((it) => link(it, compact, onNavigate))}
+            <div className={cn("grid transition-[grid-template-rows] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]", isFolded ? "grid-rows-[0fr]" : "grid-rows-[1fr]")}>
+              <div inert={isFolded} className={cn("grid min-h-0 gap-0.5 overflow-hidden transition-opacity duration-300", isFolded && "opacity-0")}>
+                {shown.map((it) => link(it, compact, onNavigate))}
+              </div>
+            </div>
           </div>
         );
       })}
@@ -448,6 +494,16 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
       >
         <div className={cn("flex items-center border-b border-line p-2", collapsed && "flex-col gap-1")}>
           <div className={cn("min-w-0", collapsed ? "w-full" : "flex-1")}>{switcher(collapsed)}</div>
+          <Tooltip content={collapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"} side={collapsed ? "right" : "bottom"}>
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              className="flex size-9 shrink-0 items-center justify-center rounded-md text-subtle transition-colors hover:bg-surface-2 hover:text-ink"
+            >
+              {collapsed ? <PanelLeftOpen className="size-[18px]" /> : <PanelLeftClose className="size-[18px]" />}
+            </button>
+          </Tooltip>
         </div>
 
         {/* Nav and the plan card scroll together on short screens, so the card never covers the nav. */}
@@ -460,20 +516,6 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
 
         <div className="grid shrink-0 gap-2 border-t border-line p-3">
           {account(collapsed)}
-          <Tooltip content={collapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}>
-            <button
-              type="button"
-              onClick={toggleCollapsed}
-              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className={cn(
-                "flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm text-subtle transition-colors hover:bg-surface-2 hover:text-ink",
-                collapsed && "justify-center px-0",
-              )}
-            >
-              {collapsed ? <PanelLeftOpen className="size-[18px]" /> : <PanelLeftClose className="size-[18px]" />}
-              {!collapsed && <span>Collapse</span>}
-            </button>
-          </Tooltip>
         </div>
       </aside>
     </TooltipProvider>

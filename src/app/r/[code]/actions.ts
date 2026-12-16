@@ -15,6 +15,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 const log = createLogger("guest.actions");
 
 const branchCode = z.string().regex(/^[a-z0-9]{6,20}$/);
+const guestName = z
+  .string()
+  .trim()
+  .max(40, "Keep your name under 40 characters")
+  .regex(/^[\p{L}\p{M} .'-]*$/u, "Letters only, please");
 
 async function reqLog(action: string, branch: string) {
   return log.child({ action, branch, requestId: await getRequestId() });
@@ -45,12 +50,16 @@ export async function verifyGuest(input: {
   code: string;
   marketingOptIn: boolean;
   ref?: string;
+  /** New guests can tell us their name so staff can greet them. */
+  name?: string;
 }): Promise<ActionResult<{ card: GuestCard; limitReached?: boolean }>> {
   const l = await reqLog("verify", input.branch);
   const phone = normalizePkMobile(input.phone);
-  if (!phone || !/^\d{6}$/.test(input.code) || !branchCode.safeParse(input.branch).success) {
-    return fail("Enter the 6-digit code.");
+  if (!phone || !/^\d{4}$/.test(input.code) || !branchCode.safeParse(input.branch).success) {
+    return fail("Enter the 4-digit code.");
   }
+  const name = guestName.safeParse(input.name ?? "");
+  if (!name.success) return fail(name.error.issues[0]!.message, { fieldErrors: { name: name.error.issues[0]!.message } });
 
   try {
     await verifyGuestCode(phone, input.code);
@@ -84,7 +93,12 @@ export async function verifyGuest(input: {
         .eq("id", checkIn.customerId);
     }
 
-    l.info("guest verified and checked in", { dinerId: diner.id });
+    // Only fills a blank name: staff may already have corrected it at the till.
+    if (name.data && checkIn.customerId) {
+      await admin.from("customers").update({ display_name: name.data }).eq("id", checkIn.customerId).is("display_name", null);
+    }
+
+    l.info("guest verified and checked in", { dinerId: diner.id, named: !!name.data });
     return ok({ card: (await getGuestCard(input.branch, diner.id))! });
   } catch (err) {
     l.error("guest join failed", { phone, error: err });

@@ -7,8 +7,12 @@ import { requireRestaurant } from "@/lib/auth/session";
 import { createLogger } from "@/lib/logger";
 import { normalizePkMobile } from "@/lib/phone";
 import { getRequestId } from "@/lib/request";
+import { randomUUID } from "node:crypto";
+import { sniffImage } from "@/lib/image-sniff";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { restaurantDetailsSchema } from "@/lib/validation/auth";
+import { MENU_IMAGE_MAX_BYTES, MENU_IMAGE_TYPES } from "@/lib/validation/menu";
 import { rewardSettingsSchema, taxSettingsSchema, type RewardSettingsInput, type TaxSettingsInput } from "@/lib/validation/settings";
 
 const log = createLogger("settings");
@@ -60,6 +64,55 @@ export async function updateRestaurant(slug: string, input: { restaurantName: st
   log.info("restaurant updated", { orgId: ctx.restaurant.organization_id });
   revalidatePath(`/app/${slug}`, "layout");
   return ok(null);
+}
+
+const LOGO_BUCKET = "menu-images";
+
+/**
+ * Uploads (`logo` file) or clears (`remove=1`) the restaurant logo guests see
+ * when they scan. Same checks as menu photos: real type from the bytes, 3 MB.
+ */
+export async function updateLogo(slug: string, form: FormData): Promise<ActionResult<{ path: string | null }>> {
+  const ctx = await requireRestaurant(slug);
+  if (ctx.restaurant.role !== "owner") return fail("Only the owner can change the logo.");
+  const orgId = ctx.restaurant.organization_id;
+  const l = log.child({ action: "logo", orgId, requestId: await getRequestId() });
+  const done = l.time("update logo");
+  // Service role after the owner check: users have no direct storage or logo_path write access.
+  const admin = createAdminClient();
+  const { data: current } = await admin.from("organizations").select("logo_path").eq("id", orgId).single();
+
+  let path: string | null = null;
+  const file = form.get("logo");
+  if (form.get("remove") !== "1") {
+    if (!(file instanceof File) || file.size === 0) return fail("Choose an image for your logo.");
+    if (file.size > MENU_IMAGE_MAX_BYTES) return fail("Logos must be under 3 MB.");
+    const type = await sniffImage(file);
+    if (!type || !MENU_IMAGE_TYPES.includes(type)) {
+      l.warn("rejected logo with unexpected content", { declared: file.type, size: file.size });
+      return fail("Logos must be JPG, PNG or WebP.");
+    }
+    path = `${orgId}/logo-${randomUUID()}.${type === "image/png" ? "png" : type === "image/webp" ? "webp" : "jpg"}`;
+    const { error } = await admin.storage.from(LOGO_BUCKET).upload(path, file, { contentType: type, cacheControl: "31536000", upsert: false });
+    if (error) {
+      l.error("logo upload failed", { path, error });
+      return fail("Couldn't upload the logo. Please try again.");
+    }
+  }
+
+  const { error } = await admin.from("organizations").update({ logo_path: path }).eq("id", orgId);
+  if (error) {
+    l.error("logo save failed", { error });
+    if (path) await admin.storage.from(LOGO_BUCKET).remove([path]);
+    return fail("Couldn't save the logo. Please try again.");
+  }
+  if (current?.logo_path && current.logo_path !== path) {
+    const { error: rmError } = await admin.storage.from(LOGO_BUCKET).remove([current.logo_path]);
+    if (rmError) l.warn("could not delete old logo", { path: current.logo_path, error: rmError });
+  }
+  done({ hasLogo: !!path });
+  revalidatePath(`/app/${slug}`, "layout");
+  return ok({ path });
 }
 
 export async function updateTaxSettings(slug: string, input: TaxSettingsInput): Promise<ActionResult<null>> {
