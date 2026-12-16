@@ -171,12 +171,12 @@ Next.js 16 + Supabase scaffold, tenancy/loyalty schema with RLS, transactional l
 - [x] Restaurants: point of contact, performance, status filters, CSV and PDF platform report
 - [x] Restaurant detail: contact (email/phone/WhatsApp), 30-day activity chart, invoices, team, audit log, grant Pro / suspend
 - [x] Revenue: monthly chart, invoice list, CSV
-- [x] Users: search, platform-admin access, suspend sign-in, CSV
+- [x] Users: search, platform-admin access, suspend sign-in, CSV; admins are added only by another admin ("Add admin" by email, or `npm run admin:grant` for the first one)
 
 ### M8 — Launch & submission
 - [x] Seeded demo restaurant + demo guest (`npm run db:seed-demo`)
 - [x] Submission note (`docs/SUBMISSION.md`)
-- [ ] Vercel env: `DEMO_ACCOUNT_EMAIL`, Stripe webhook events incl. `invoice.paid`
+- [x] Vercel env: `DEMO_ACCOUNT_EMAIL`, Stripe webhook events incl. `invoice.paid`
 - [ ] Loom walkthrough (5–10 min)
 
 ### M9 — Ordering, invoicing, growth loops, security ✅ *(Iteration 4)*

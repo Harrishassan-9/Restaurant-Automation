@@ -2,7 +2,8 @@
 /**
  * Grants platform-admin access (the /admin console) to an existing account.
  *   npm run admin:grant -- you@example.com
- * The person must have signed in or registered at least once.
+ * Creates the account if the email has never signed in, so the bootstrap admin
+ * can sign in straight away. After that, admins add admins from /admin/users.
  */
 import { createClient } from "@supabase/supabase-js";
 
@@ -18,13 +19,17 @@ const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUP
 
 const { data: profile, error } = await admin.from("profiles").select("id").eq("email", email).maybeSingle();
 if (error) throw error;
-if (!profile) {
-  log("ERROR", `no account for ${email}. Register or sign in once first.`);
-  process.exit(1);
+let userId = profile?.id;
+if (!userId) {
+  // The profile row is created by the auth.users trigger.
+  const { data, error: createError } = await admin.auth.admin.createUser({ email, email_confirm: true });
+  if (createError) throw createError;
+  userId = data.user.id;
+  log("INFO", `created account for ${email}`);
 }
 
 const { error: insertError } = await admin
   .from("platform_admins")
-  .upsert({ user_id: profile.id, note: "granted via scripts/grant-admin.mjs" }, { onConflict: "user_id" });
+  .upsert({ user_id: userId, note: "granted via scripts/grant-admin.mjs" }, { onConflict: "user_id" });
 if (insertError) throw insertError;
 log("INFO", `${email} is now a platform admin → /admin`);

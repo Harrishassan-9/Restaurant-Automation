@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isPlatformAdmin } from "@/lib/auth/admin";
 import { LAST_RESTAURANT_COOKIE, getMyRestaurants, getSessionUser } from "@/lib/auth/session";
 import { createLogger } from "@/lib/logger";
 import { setupRedirect, type SetupStatus } from "@/lib/setup/steps";
@@ -9,6 +10,7 @@ const log = createLogger("app.resolve");
 /**
  * /app → the right place for the signed-in user:
  *   no session          → /login
+ *   platform admin, no restaurant → /admin
  *   no restaurant yet   → /onboarding/restaurant
  *   restaurant(s)       → last used one, else the first
  *   owner, first run    → paywall → welcome → the guided setup step they left on
@@ -21,6 +23,7 @@ export async function GET(request: NextRequest) {
 
   const restaurants = await getMyRestaurants();
   if (restaurants.length === 0) {
+    if (await isPlatformAdmin(user.id)) return to("/admin");
     log.info("user has no restaurant, sending to onboarding", { userId: user.id });
     return to("/onboarding/restaurant");
   }

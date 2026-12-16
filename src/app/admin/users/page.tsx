@@ -8,6 +8,7 @@ import { listUsers } from "@/lib/admin/queries";
 import { requirePlatformAdmin } from "@/lib/auth/admin";
 import { formatDate } from "@/lib/format";
 import { formatPkMobile } from "@/lib/phone";
+import { InviteAdmin } from "./invite-admin";
 import { UserActions } from "./user-actions";
 
 export const metadata: Metadata = { title: "Users" };
@@ -36,11 +37,14 @@ export default async function AdminUsers({ searchParams }: PageProps<"/admin/use
         title="Users"
         description={`${total} restaurant owners, managers, cashiers and admins.`}
         actions={
-          <Button asChild variant="secondary" size="sm">
-            <a href={`/admin/users/export${q ? `?q=${encodeURIComponent(q)}` : ""}`} download>
-              <Download className="size-3.5" /> CSV
-            </a>
-          </Button>
+          <div className="flex gap-2">
+            <Button asChild variant="secondary" size="sm">
+              <a href={`/admin/users/export${q ? `?q=${encodeURIComponent(q)}` : ""}`} download>
+                <Download className="size-3.5" /> CSV
+              </a>
+            </Button>
+            <InviteAdmin />
+          </div>
         }
       />
       <form className="flex max-w-md gap-2" action="/admin/users">

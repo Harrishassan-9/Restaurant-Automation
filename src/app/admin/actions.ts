@@ -2,11 +2,15 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { fail, ok, type ActionResult } from "@/lib/action-result";
+import { fail, fieldErrorsFrom, ok, type ActionResult } from "@/lib/action-result";
 import { requirePlatformAdmin } from "@/lib/auth/admin";
+import { sendEmail } from "@/lib/email/send";
+import { adminAccessEmail } from "@/lib/email/templates";
+import { publicEnv } from "@/lib/env";
 import { createLogger } from "@/lib/logger";
 import { getRequestId } from "@/lib/request";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { emailSchema } from "@/lib/validation/auth";
 import type { Json } from "@/types/database";
 
 const log = createLogger("admin.actions");
@@ -107,6 +111,60 @@ export async function setPlatformAdmin(userId: string, grant: boolean): Promise<
   l.info("admin access changed");
   revalidatePath("/admin/users");
   return ok(null);
+}
+
+export interface AdminInviteSent {
+  url: string;
+  emailed: boolean;
+}
+
+/**
+ * The only way to add a platform admin from the app: an existing admin adds an
+ * email here. There is no self-service request; everyone else gets a 404 on /admin.
+ * Creates the account if the person has never signed in, so they can sign in at once.
+ */
+export async function inviteAdmin(input: { email: string }): Promise<ActionResult<AdminInviteSent>> {
+  const admin = await requirePlatformAdmin();
+  const l = log.child({ action: "invite_admin", adminId: admin.id, requestId: await getRequestId() });
+  const parsed = z.object({ email: emailSchema }).safeParse(input);
+  if (!parsed.success) return fail("Enter a valid email address.", { fieldErrors: fieldErrorsFrom(parsed.error) });
+  const { email } = parsed.data;
+
+  const db = createAdminClient();
+  try {
+    const { data: profile, error: profileError } = await db.from("profiles").select("id").eq("email", email).maybeSingle();
+    if (profileError) throw profileError;
+
+    let userId = profile?.id;
+    if (!userId) {
+      const done = l.time("auth.admin.createUser", { email });
+      // The profile row is created by the auth.users trigger.
+      const { data, error } = await db.auth.admin.createUser({ email, email_confirm: true });
+      if (error) throw error;
+      userId = data.user.id;
+      done({ userId });
+    } else {
+      const { data: existing, error } = await db.from("platform_admins").select("user_id").eq("user_id", userId).maybeSingle();
+      if (error) throw error;
+      if (existing) return fail(`${email} is already a platform admin.`, { code: "already_admin" });
+    }
+
+    const { error: grantError } = await db.from("platform_admins").upsert({ user_id: userId, note: `invited by ${admin.email}` });
+    if (grantError) throw grantError;
+    await auditUser(admin.id, "admin.access.invited", userId, { email });
+
+    const appUrl = publicEnv().NEXT_PUBLIC_APP_URL;
+    const url = new URL("/login?next=%2Fadmin", appUrl).toString();
+    const { data: me } = await db.from("profiles").select("full_name").eq("id", admin.id).maybeSingle();
+    const { delivered } = await sendEmail(adminAccessEmail({ to: email, inviterName: me?.full_name ?? null, url, appUrl }));
+
+    l.info("admin invited", { email, userId, emailed: delivered });
+    revalidatePath("/admin/users");
+    return ok({ url, emailed: delivered });
+  } catch (err) {
+    l.error("could not invite admin", { email, error: err });
+    return fail("Couldn't add this admin. Please try again.");
+  }
 }
 
 /** Blocks (or restores) sign-in for a restaurant user. Their data is untouched. */

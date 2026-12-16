@@ -209,3 +209,37 @@ export function invitationEmail(params: {
     text,
   };
 }
+
+export function adminAccessEmail(params: { to: string; inviterName: string | null; url: string; appUrl: string }): Email {
+  const who = params.inviterName ?? `The ${site.name} team`;
+  const heading = `You're now a ${site.name} platform admin`;
+
+  const body = [
+    paragraph(`<strong style="color:${C.ink};">${escape(who)}</strong> gave you access to the ${site.name} admin console.`),
+    paragraph("You can see every restaurant, revenue and user, change plans and suspend accounts."),
+    button(params.url, "Open the admin console"),
+    rawLink(params.url),
+    divider,
+    paragraph(`There's no password. Sign in with a one-time code we email to ${escape(params.to)}.`, 20),
+  ].join("\n");
+
+  const html = layout({
+    appUrl: params.appUrl,
+    preheader: `${who} gave you admin access to ${site.name}.`,
+    heading,
+    body,
+    footerNote: `This was sent to ${escape(params.to)}. Not expecting it? Ask the person who added you to remove the access.`,
+  });
+
+  const text = [
+    heading,
+    "",
+    `${who} gave you access to the ${site.name} admin console.`,
+    "",
+    `Open: ${params.url}`,
+    "",
+    `No password: sign in with a one-time code we email to ${params.to}.`,
+  ].join("\n");
+
+  return { to: params.to, subject: `${who} gave you admin access to ${site.name}`, html, text };
+}
