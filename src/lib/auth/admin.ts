@@ -7,6 +7,16 @@ import { requireUser, type SessionUser } from "./session";
 
 const log = createLogger("auth.admin");
 
+/** For routing only (e.g. /app → /admin); pages must still call requirePlatformAdmin(). */
+export async function isPlatformAdmin(userId: string): Promise<boolean> {
+  const { data, error } = await createAdminClient().from("platform_admins").select("user_id").eq("user_id", userId).maybeSingle();
+  if (error) {
+    log.error("platform_admins lookup failed", { userId, error });
+    return false;
+  }
+  return !!data;
+}
+
 /**
  * Gate for /admin. Non-admins get a 404 (we don't advertise the console).
  * Admin pages then use the service-role client, so this check is the only

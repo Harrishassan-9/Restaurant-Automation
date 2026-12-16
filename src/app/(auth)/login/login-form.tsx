@@ -15,6 +15,8 @@ export function LoginForm() {
   const searchParams = useSearchParams();
   const next = searchParams.get("next") ?? undefined;
   const linkError = searchParams.get("error");
+  // Admins aren't offered registration: access is only ever granted by another admin.
+  const forAdmin = next === "/admin" || !!next?.startsWith("/admin/");
   const [email, setEmail] = useState("");
   const [error, setError] = useState<{ message: string; code?: string } | null>(null);
   const [sent, setSent] = useState<CodeSent | null>(null);
@@ -43,8 +45,10 @@ export function LoginForm() {
 
   return (
     <div>
-      <h1 className="text-2xl font-semibold tracking-tight">Sign in to your restaurant</h1>
-      <p className="mt-2 text-sm text-muted">Enter your work email and we&apos;ll send you a sign-in code.</p>
+      <h1 className="text-2xl font-semibold tracking-tight">{forAdmin ? "Sign in to the admin console" : "Sign in to your restaurant"}</h1>
+      <p className="mt-2 text-sm text-muted">
+        {forAdmin ? "Enter the email you were given admin access with." : "Enter your work email and we’ll send you a sign-in code."}
+      </p>
 
       {(linkError === "link_expired" || linkError === "link_invalid") && (
         <Notice tone="warning" className="mt-6">
@@ -60,7 +64,7 @@ export function LoginForm() {
           sendCode();
         }}
       >
-        <Field label="Work email" htmlFor="email">
+        <Field label={forAdmin ? "Admin email" : "Work email"} htmlFor="email">
           <Input
             {...fieldAria("email", error?.message)}
             type="email"
@@ -69,7 +73,8 @@ export function LoginForm() {
               setEmail(e.target.value);
               setError(null);
             }}
-            placeholder="you@restaurant.pk"
+            placeholder={forAdmin ? "e.g. you@regulars.pk" : "e.g. you@restaurant.pk"}
+            maxLength={254}
             autoComplete="email"
             leading={<Mail className="size-4" />}
             autoFocus
@@ -78,8 +83,8 @@ export function LoginForm() {
 
         {error && (
           <Notice tone={error.code === "not_registered" ? "warning" : "danger"}>
-            {error.message}{" "}
-            {error.code === "not_registered" && (
+            {forAdmin && error.code === "not_registered" ? "This email doesn’t have admin access." : error.message}{" "}
+            {error.code === "not_registered" && !forAdmin && (
               <Link href="/register" className="font-medium underline underline-offset-2">
                 Register your restaurant
               </Link>
@@ -92,12 +97,14 @@ export function LoginForm() {
         </Button>
       </form>
 
-      <p className="mt-6 text-center text-[13px] text-muted">
-        New to Regulars?{" "}
-        <Link href="/register" className="font-medium text-brand hover:underline">
-          Register your restaurant
-        </Link>
-      </p>
+      {!forAdmin && (
+        <p className="mt-6 text-center text-[13px] text-muted">
+          New to Regulars?{" "}
+          <Link href="/register" className="font-medium text-brand hover:underline">
+            Register your restaurant
+          </Link>
+        </p>
+      )}
     </div>
   );
 }
