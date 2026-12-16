@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/spinner";
 import { requireRestaurant } from "@/lib/auth/session";
 import { getPlanUsage } from "@/lib/billing/usage";
 import { pluralize } from "@/lib/format";
+import { getRestaurantBrand } from "@/lib/restaurant-brand";
 import { GoLiveButton } from "./go-live-button";
 
 export const metadata: Metadata = { title: "Go live" };
@@ -47,7 +48,7 @@ async function Paywall({
   const [{ org }, sp] = await Promise.all([params, searchParams]);
   const ctx = await requireRestaurant(org);
   if (ctx.restaurant.role !== "owner") redirect(`/app/${org}`);
-  const usage = await getPlanUsage(ctx.restaurant.organization_id);
+  const [usage, brand] = await Promise.all([getPlanUsage(ctx.restaurant.organization_id), getRestaurantBrand(ctx.restaurant.organization_id)]);
   if (usage.plan === "pro") redirect(`/start/${org}/welcome`);
 
   const price = `$${Math.round((usage.priceMinor || 19900) / 100)}`;
@@ -77,7 +78,8 @@ async function Paywall({
             <div className="mt-8 hidden max-w-sm rotate-[-2deg] lg:block">
               <StampCard
                 restaurantName={ctx.restaurant.name}
-                brandColor="#0B8A5E"
+                logoUrl={brand.logoUrl}
+                brandColor={brand.brandColor}
                 rewardTitle="Free dessert"
                 visitsRequired={5}
                 stamps={3}

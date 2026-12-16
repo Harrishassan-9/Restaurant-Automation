@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { Card, Notice, PageHeader } from "@/components/ui/misc";
+import { Card, PageHeader } from "@/components/ui/misc";
 import { Skeleton } from "@/components/ui/spinner";
 import { requireRestaurant } from "@/lib/auth/session";
 import { formatDate } from "@/lib/format";
@@ -58,19 +58,10 @@ async function Feedback({ params }: { params: Promise<{ org: string }> }) {
   const avg = list.length ? list.reduce((s, r) => s + r.rating, 0) / list.length : 0;
   const dist = [5, 4, 3, 2, 1].map((n) => ({ n, count: list.filter((r) => r.rating === n).length }));
   const branchName = new Map((branches ?? []).map((b) => [b.id, b.name]));
-  const missingReview = (branches ?? []).some((b) => !b.google_review_url);
 
   return (
     <div className="grid gap-6 animate-fade-up">
       <PageHeader title="Feedback" description="Guests rate their visit right after the bill is stamped. Happy guests are invited to review you on Google." />
-      {missingReview && ctx.can.manageBranches && (
-        <Notice tone="brand">
-          Add your Google review link to each branch so 4- and 5-star guests can review you in one tap.{" "}
-          <Link href={`/app/${org}/branches`} className="font-medium underline underline-offset-2">
-            Open branches
-          </Link>
-        </Notice>
-      )}
       <div className="grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)]">
         <Card className="h-fit p-5">
           <p className="text-[13px] text-muted">Average rating</p>

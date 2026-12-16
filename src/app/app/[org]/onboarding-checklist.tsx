@@ -22,7 +22,8 @@ const COPY: Record<StepId, { title: string; body: string; cta?: string; path?: s
     title: "Add your address",
     body: "Guests see it on their card and can tap through to directions.",
     cta: "Add address",
-    path: "/branches",
+    // Branches is "Coming soon", so the address is edited in the setup wizard's details step.
+    path: "/start/:slug/setup?step=details",
     icon: MapPin,
   },
   live: {
@@ -155,7 +156,7 @@ export function OnboardingChecklist({ slug, restaurantName, steps }: { slug: str
                       <p className="text-sm text-muted">{c.body}</p>
                       {c.path && (
                         <Button asChild size="sm" className="mt-3">
-                          <Link href={`/app/${slug}${c.path}`}>
+                          <Link href={c.path.startsWith("/start/") ? c.path.replace(":slug", slug) : `/app/${slug}${c.path}`}>
                             {c.cta} <ArrowRight className="size-3.5" />
                           </Link>
                         </Button>

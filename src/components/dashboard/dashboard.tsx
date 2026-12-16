@@ -181,7 +181,7 @@ export interface ActivityItem {
 const dayLabel = (iso: string) => formatDate(iso, { weekday: "short", day: "numeric", month: "short" });
 
 /** Newest first, grouped by day; scrolls inside its card so the page never grows with it. */
-export function ActivityFeed({ items, empty }: { items: ActivityItem[]; empty: ReactNode }) {
+export function ActivityFeed({ items, empty, className }: { items: ActivityItem[]; empty: ReactNode; className?: string }) {
   if (items.length === 0) return <p className="flex flex-1 items-center justify-center px-6 py-12 text-center text-sm text-muted">{empty}</p>;
   const today = dayLabel(isoDaysAgo(0));
   const yesterday = dayLabel(isoDaysAgo(1));
@@ -192,7 +192,7 @@ export function ActivityFeed({ items, empty }: { items: ActivityItem[]; empty: R
     else groups.push({ day, items: [f] });
   }
   return (
-    <div className="max-h-[232px] overflow-y-auto px-5 pb-3" tabIndex={0} aria-label="Latest activity">
+    <div className={cn("max-h-[232px] overflow-y-auto px-5 pb-3", className)} tabIndex={0} aria-label="Latest activity">
       {groups.map((g) => (
         <section key={g.day}>
           <p className="sticky top-0 z-10 bg-surface pb-1.5 pt-3 text-xs font-medium text-subtle">{g.day === today ? "Today" : g.day === yesterday ? "Yesterday" : g.day}</p>

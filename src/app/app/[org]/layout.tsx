@@ -17,7 +17,7 @@ export default function RestaurantLayout({ children, params }: LayoutProps<"/app
         <main className="flex-1">
           {/* Dashboard cards use tooltips, so the page content needs the provider too. */}
           <TooltipProvider>
-            <div className="mx-auto w-full max-w-[1640px] px-4 py-6 sm:px-6 lg:px-10 lg:py-8">{children}</div>
+            <div className="mx-auto w-full max-w-[1640px] px-4 pb-6 pt-4 sm:px-6 lg:px-10 lg:pb-8 lg:pt-5">{children}</div>
           </TooltipProvider>
         </main>
       </div>

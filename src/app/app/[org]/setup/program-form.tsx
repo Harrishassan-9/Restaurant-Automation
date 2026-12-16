@@ -1,5 +1,6 @@
 "use client";
 
+import { DEFAULT_BRAND_COLOR } from "@/lib/brand-color";
 import { ArrowRight, Check, ExternalLink, Minus, PartyPopper, Plus, Printer, ShieldCheck, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
@@ -33,6 +34,8 @@ const DEFAULTS: Values = {
 export interface ProgramFormProps {
   slug: string;
   restaurantName: string;
+  logoUrl?: string | null;
+  brandColor?: string;
   isLive: boolean;
   guestUrl: string;
   qrSvg: string;
@@ -44,7 +47,7 @@ export interface ProgramFormProps {
   embedded?: { formId: string; onSaved: () => void; onPending: (pending: boolean) => void };
 }
 
-export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, initial, embedded }: ProgramFormProps) {
+export function ProgramForm({ slug, restaurantName, logoUrl, brandColor = DEFAULT_BRAND_COLOR, isLive, guestUrl, qrSvg, initial, embedded }: ProgramFormProps) {
   const isFirstSetup = !initial;
   const [values, setValues] = useState<Values>(
     initial ? { ...DEFAULTS, ...initial, rewardDescription: initial.rewardDescription ?? "", minSpendRupees: String(initial.minSpendRupees) } : DEFAULTS,
@@ -96,7 +99,8 @@ export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, ini
   const preview = (
     <StampCard
       restaurantName={restaurantName}
-      brandColor="#0B8A5E"
+      logoUrl={logoUrl}
+      brandColor={brandColor}
       rewardTitle={values.rewardTitle.trim() || "Your reward"}
       visitsRequired={values.visitsRequired}
       stamps={Math.min(2, values.visitsRequired - 1)}
@@ -116,22 +120,23 @@ export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, ini
         </ol>
       )}
 
-      <div className={cn("grid gap-8", embedded ? "xl:grid-cols-[minmax(0,1fr)_300px]" : "lg:grid-cols-[minmax(0,1fr)_380px]")}>
-        <div>
-          {!embedded && (
-            <>
-              <h1 className="text-2xl font-semibold tracking-tight">{isFirstSetup ? "Design your loyalty card" : "Loyalty card"}</h1>
-              <p className="mt-1 text-sm text-muted">
-                {isFirstSetup ? "One simple rule your guests can't forget. You can change it anytime." : "Changes apply to new visits. Rewards already earned keep their original terms."}
-              </p>
-            </>
-          )}
+      {/* Title spans the page so the form and the preview start on the same line. */}
+      {!embedded && (
+        <div className="mb-5">
+          <h1 className="text-2xl font-semibold tracking-tight">{isFirstSetup ? "Design your loyalty card" : "Loyalty card"}</h1>
+          <p className="mt-1 text-sm text-muted">
+            {isFirstSetup ? "One simple rule your guests can't forget. You can change it anytime." : "Changes apply to new visits. Rewards already earned keep their original terms."}
+          </p>
+        </div>
+      )}
 
-          <Card className={cn(embedded ? "border-0 bg-transparent p-0 shadow-none" : "mt-6 p-5 sm:p-6")}>
+      <div className={cn("grid gap-8", embedded ? "xl:grid-cols-[minmax(0,1fr)_300px]" : "gap-5 lg:grid-cols-[minmax(0,1fr)_380px]")}>
+        <div>
+          <Card className={cn(embedded ? "border-0 bg-transparent p-0 shadow-none" : "p-5 sm:p-6")}>
             <form
               id={embedded?.formId}
               noValidate
-              className="grid gap-6"
+              className={cn("grid", embedded ? "gap-6" : "gap-5")}
               onSubmit={(e) => {
                 e.preventDefault();
                 submit();
@@ -165,7 +170,7 @@ export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, ini
                 ))}
               </div>
 
-              <div className="grid gap-6 sm:grid-cols-2">
+              <div className={cn("grid sm:grid-cols-2", embedded ? "gap-6" : "gap-x-6 gap-y-4")}>
                 <Field label="Visits to earn it" htmlFor="visitsRequired" error={errors.visitsRequired}>
                   <Stepper
                     id="visitsRequired"
@@ -209,12 +214,14 @@ export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, ini
                 </Field>
               </div>
 
-              <Notice tone="brand">
-                Guests see: <span className="font-medium">&ldquo;Visit {values.visitsRequired} times within {values.windowDays} days
-                {minSpend > 0 ? ` (bills over ${formatMoney(minSpend * 100)})` : ""} and get a {values.rewardTitle.toLowerCase() || "reward"}.&rdquo;</span>
-              </Notice>
-
-              <div className={cn("flex justify-end", embedded && "hidden")}>
+              {/* What guests read, with the save button beside it so the form fits one screen. */}
+              <div className={cn("grid gap-4", !embedded && "sm:grid-cols-[minmax(0,1fr)_auto] sm:items-stretch")}>
+                <Notice tone="brand" className={cn(!embedded && "flex items-center")}>
+                  <p>
+                    Guests see: <span className="font-medium">&ldquo;Visit {values.visitsRequired} times within {values.windowDays} days
+                    {minSpend > 0 ? ` (bills over ${formatMoney(minSpend * 100)})` : ""} and get a {values.rewardTitle.toLowerCase() || "reward"}.&rdquo;</span>
+                  </p>
+                </Notice>
                 {embedded ? null : isFirstSetup ? (
                   <Button type="submit" size="lg" loading={pending}>
                     Launch my loyalty card <ArrowRight className="size-4" />
@@ -227,11 +234,21 @@ export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, ini
           </Card>
         </div>
 
-        <div className={cn(!embedded && "lg:sticky lg:top-10 lg:self-start")}>
-          <p className="mb-3 text-xs font-medium uppercase tracking-wider text-subtle">Live preview</p>
-          {preview}
-          <p className="mt-3 text-center text-xs text-subtle">This is what guests see after scanning your QR.</p>
-        </div>
+        {embedded ? (
+          <div>
+            <p className="mb-3 text-[13px] font-medium text-muted">Live preview</p>
+            {preview}
+            <p className="mt-3 text-center text-xs text-subtle">This is what guests see after scanning your QR.</p>
+          </div>
+        ) : (
+          <Card className="flex flex-col overflow-hidden">
+            <div className="border-b border-line px-5 py-4">
+              <p className="font-semibold">Live preview</p>
+              <p className="text-[13px] text-muted">What guests see after scanning your QR.</p>
+            </div>
+            <div className="flex flex-1 flex-col justify-center bg-surface-2/60 p-5">{preview}</div>
+          </Card>
+        )}
       </div>
     </div>
   );

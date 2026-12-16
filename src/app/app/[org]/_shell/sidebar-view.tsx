@@ -80,18 +80,20 @@ interface NavItem {
   label: string;
   icon: LucideIcon;
   show: boolean;
+  /** Not built yet: shown greyed out with a "Coming soon" tooltip, never a link. */
+  soon?: boolean;
 }
 
 export interface SidebarViewProps {
   slug: string;
-  restaurant: { name: string; role: string; plan: string };
+  restaurant: { name: string; role: string; plan: string; logoUrl: string | null };
   restaurants: { slug: string; name: string; role: string }[];
   user: { email: string; name: string | null };
   branches: { id: string; name: string }[];
   activeBranchId: string;
   usage: PlanUsage;
   can: { manageProgram: boolean; manageBilling: boolean; manageTeam: boolean; manageBranches: boolean; exportCustomers: boolean };
-  counts: { newOrders: number };
+  counts: { openOrders: number };
   initialCollapsed: boolean;
 }
 
@@ -159,7 +161,7 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
         { href: `${base}/customers`, label: "Customers", icon: Users, show: true },
         { href: `${base}/analytics`, label: "Analytics", icon: BarChart3, show: can.exportCustomers },
         { href: `${base}/feedback`, label: "Feedback", icon: MessageSquareQuote, show: can.exportCustomers },
-        { href: `${base}/messages`, label: "WhatsApp", icon: MessageCircle, show: can.exportCustomers },
+        { href: `${base}/messages`, label: "WhatsApp", icon: MessageCircle, show: can.exportCustomers, soon: true },
       ],
     },
     {
@@ -170,25 +172,27 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
         { href: `${base}/setup`, label: "Loyalty card", icon: Gift, show: can.manageProgram },
         { href: `${base}/qr`, label: "QR poster", icon: Printer, show: true },
         { href: `${base}/team`, label: "Team", icon: UserCog, show: can.manageTeam },
-        { href: `${base}/branches`, label: "Branches", icon: MapPin, show: can.manageBranches },
-      ],
-    },
-    {
-      label: "Account",
-      items: [
-        { href: `${base}/billing`, label: "Plan & billing", icon: CreditCard, show: can.manageBilling },
-        { href: `${base}/settings`, label: "Account & settings", icon: Settings, show: true },
+        { href: `${base}/branches`, label: "Branches", icon: MapPin, show: can.manageBranches, soon: true },
       ],
     },
   ];
+  // Billing and settings live in the account menu at the bottom, not the main nav.
+  const accountLinks: NavItem[] = [
+    { href: `${base}/billing`, label: "Plan & billing", icon: CreditCard, show: can.manageBilling },
+    { href: `${base}/settings`, label: "Account & settings", icon: Settings, show: true },
+  ];
   // Small counts next to nav items, like the admin console.
+  const notLive = <span className="rounded-full bg-warning-soft px-1.5 py-px text-[11px] font-semibold text-warning">Not live</span>;
   const trailing: Record<string, React.ReactNode> = {
-    [`${base}/orders`]: counts.newOrders > 0 ? <span className="text-xs font-semibold tabular-nums text-accent">{counts.newOrders}</span> : null,
+    [`${base}/orders`]: counts.openOrders > 0 ? <span className="text-xs font-semibold tabular-nums text-accent">{counts.openOrders}</span> : null,
     [`${base}/customers`]: usage.members > 0 ? <span className="text-xs tabular-nums text-subtle">{usage.members.toLocaleString("en-US")}</span> : null,
+    // Sending needs an approved WhatsApp Business number; until then campaigns are only recorded.
+    [`${base}/messages`]: notLive,
+    [`${base}/branches`]: notLive,
   };
-  const paletteEntries: PaletteEntry[] = groups.flatMap((g) =>
-    g.items.filter((it) => it.show).map((it) => ({ href: it.href, label: it.label, icon: it.icon, group: "Pages" })),
-  );
+  const paletteEntries: PaletteEntry[] = [...groups.flatMap((g) => g.items), ...accountLinks]
+    .filter((it) => it.show && !it.soon)
+    .map((it) => ({ href: it.href, label: it.label, icon: it.icon, group: "Pages" }));
   const isActive = (href: string) => (href === base ? pathname === base : pathname.startsWith(href));
   const isLive = usage.plan === "pro";
 
@@ -203,9 +207,14 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
             compact && "justify-center",
           )}
         >
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-brand-soft text-[13px] font-semibold text-brand">
-            {initials(restaurant.name)}
-          </span>
+          {restaurant.logoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- public storage URL, shown small
+            <img src={restaurant.logoUrl} alt="" className="size-9 shrink-0 rounded-md border border-line bg-surface object-cover" />
+          ) : (
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-brand-soft text-[13px] font-semibold text-brand">
+              {initials(restaurant.name)}
+            </span>
+          )}
           {!compact && (
             <>
               <span className="min-w-0 flex-1">
@@ -277,16 +286,6 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
               {b.id === activeBranch.id && <Check className="!text-brand" />}
             </DropdownMenuItem>
           ))}
-          {can.manageBranches && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem asChild>
-                <Link href={`${base}/branches`}>
-                  <Settings /> Manage branches
-                </Link>
-              </DropdownMenuItem>
-            </>
-          )}
         </DropdownMenuContent>
       </DropdownMenu>
     ) : null;
@@ -314,7 +313,24 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
     </Tooltip>
   );
 
-  const link = ({ href, label, icon: Icon }: NavItem, compact: boolean, onNavigate?: () => void) => {
+  const link = ({ href, label, icon: Icon, soon }: NavItem, compact: boolean, onNavigate?: () => void) => {
+    if (soon) {
+      return (
+        <Tooltip key={href} content={compact ? `${label}: coming soon` : "Coming soon"} side="right">
+          <span
+            role="link"
+            aria-disabled="true"
+            aria-label={`${label}, coming soon`}
+            tabIndex={0}
+            className={cn("flex h-9 cursor-not-allowed items-center gap-3 rounded-md px-3 text-sm font-medium text-subtle", compact && "justify-center px-0")}
+          >
+            <Icon className="size-[18px] shrink-0 text-subtle/70" />
+            {!compact && <span className="flex-1 truncate">{label}</span>}
+            {!compact && trailing[href]}
+          </span>
+        </Tooltip>
+      );
+    }
     const active = isActive(href);
     return (
       <Tooltip key={href} content={label} disabled={!compact}>
@@ -343,13 +359,32 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
       {groups.map((g, i) => {
         const shown = g.items.filter((it) => it.show);
         if (!shown.length) return null;
-        // The group holding the current page never folds, so you can always see where you are.
-        const isFolded = !compact && !!g.label && folded.has(g.label) && !shown.some((it) => isActive(it.href));
+        const isFolded = !!g.label && folded.has(g.label);
+        // A folded group holding the current page keeps a dot on its header, so you can still see where you are.
+        const holdsActive = shown.some((it) => !it.soon && isActive(it.href));
         return (
           <div key={g.label ?? i} className="grid">
             {g.label &&
               (compact ? (
-                <span aria-hidden="true" className="mx-auto my-1 h-px w-6 bg-line" />
+                // Icon-only sidebar: the divider is the fold toggle; folded, it turns into a chevron.
+                <Tooltip content={`${isFolded ? "Show" : "Hide"} ${g.label}`}>
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(g.label!)}
+                    aria-expanded={!isFolded}
+                    aria-label={`${isFolded ? "Show" : "Hide"} ${g.label}`}
+                    className="group/fold relative mx-auto my-0.5 flex h-5 w-10 items-center justify-center rounded-md text-subtle transition-colors hover:bg-surface-2 hover:text-ink"
+                  >
+                    {isFolded ? (
+                      <>
+                        <ChevronDown className="size-3.5 -rotate-90" />
+                        {holdsActive && <span className="absolute right-1.5 top-[7px] size-1.5 rounded-full bg-brand" />}
+                      </>
+                    ) : (
+                      <span className="h-px w-6 bg-line transition-colors group-hover/fold:bg-line-strong" />
+                    )}
+                  </button>
+                </Tooltip>
               ) : (
                 <button
                   type="button"
@@ -357,7 +392,10 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
                   aria-expanded={!isFolded}
                   className="group/fold flex items-center justify-between rounded-md px-3 pb-1 pt-1 text-xs font-medium text-subtle transition-colors hover:text-ink"
                 >
-                  {g.label}
+                  <span className="flex items-center gap-1.5">
+                    {g.label}
+                    {isFolded && holdsActive && <span className="size-1.5 rounded-full bg-brand" aria-label="Current page is in this group" />}
+                  </span>
                   <ChevronDown className={cn("size-3.5 transition-transform duration-300", isFolded && "-rotate-90")} />
                 </button>
               ))}
@@ -406,7 +444,7 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
       </div>
     );
 
-  const account = (compact: boolean) => (
+  const account = (compact: boolean, onNavigate?: () => void) => (
     <DropdownMenu>
       <Tooltip content={displayName} disabled={!compact}>
         <DropdownMenuTrigger
@@ -424,7 +462,7 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
           )}
         </DropdownMenuTrigger>
       </Tooltip>
-      <DropdownMenuContent align="start" side={compact ? "right" : "top"} className="w-64">
+      <DropdownMenuContent align="start" side={compact ? "right" : "top"} className={compact ? "w-64" : "w-[var(--radix-dropdown-menu-trigger-width)] min-w-0"}>
         <div className="flex items-center gap-2.5 px-2.5 py-2">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-semibold uppercase text-brand-ink">{initials(displayName)}</span>
           <div className="min-w-0">
@@ -436,11 +474,16 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
           </div>
         </div>
         <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-          <Link href={`${base}/settings`}>
-            <Settings /> Settings
-          </Link>
-        </DropdownMenuItem>
+        {accountLinks
+          .filter((it) => it.show)
+          .map(({ href, label, icon: Icon }) => (
+            <DropdownMenuItem key={href} asChild>
+              <Link href={href} onClick={onNavigate}>
+                <Icon /> {label}
+              </Link>
+            </DropdownMenuItem>
+          ))}
+        <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void signOut()}>
           <LogOut /> Sign out
         </DropdownMenuItem>
@@ -476,7 +519,7 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
             <div className="mt-3 grid gap-2 border-t border-line pt-3">
               {planCard(false)}
               <div className="flex items-center gap-1">
-                <div className="min-w-0 flex-1">{account(false)}</div>
+                <div className="min-w-0 flex-1">{account(false, () => setMobileOpen(false))}</div>
                 <ThemeToggle />
               </div>
             </div>

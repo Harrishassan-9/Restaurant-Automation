@@ -17,7 +17,7 @@ import { NumericInput } from "@/components/ui/numeric-input";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toaster";
 import { formatMoney, parseMoneyToMinor } from "@/lib/format";
-import { resizeForUpload } from "@/lib/menu-image";
+import { menuImageUrl, resizeForUpload } from "@/lib/menu-image";
 import { SETUP_COPY, SETUP_STEPS, type SetupStep } from "@/lib/setup/steps";
 import { cn } from "@/lib/utils";
 import { CITIES } from "@/lib/validation/auth";
@@ -146,6 +146,7 @@ export function SetupWizard(props: Props) {
               <ProgramForm
                 slug={slug}
                 restaurantName={props.restaurantName}
+                logoUrl={menuImageUrl(props.logoPath)}
                 isLive
                 guestUrl={props.guestUrl}
                 qrSvg={props.qrSvg}

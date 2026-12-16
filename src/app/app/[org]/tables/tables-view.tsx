@@ -1,6 +1,23 @@
 "use client";
 
-import { Copy, Download, ExternalLink, EyeOff, MoreHorizontal, Pencil, Plus, Printer, QrCode, Trash2, UtensilsCrossed } from "lucide-react";
+import {
+  CircleDot,
+  ClipboardList,
+  Copy,
+  Download,
+  ExternalLink,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Power,
+  Printer,
+  QrCode,
+  Receipt,
+  Search,
+  Trash2,
+  UtensilsCrossed,
+  type LucideIcon,
+} from "lucide-react";
 import Link from "next/link";
 import QRCode from "qrcode";
 import { useEffect, useState, useTransition } from "react";
@@ -13,6 +30,8 @@ import { Card, Notice, PageHeader } from "@/components/ui/misc";
 import { NumericInput } from "@/components/ui/numeric-input";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/toaster";
+import { Tooltip } from "@/components/ui/tooltip";
+import { formatMoney } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { addTables, deleteTable, updateTable } from "./actions";
 
@@ -21,6 +40,9 @@ interface Table {
   label: string;
   isActive: boolean;
   url: string;
+  /** Orders placed from this table that aren't closed or cancelled yet. */
+  openOrders: number;
+  openTotalMinor: number;
 }
 
 interface Props {
@@ -30,25 +52,62 @@ interface Props {
   branches: { id: string; name: string; tables: Table[] }[];
 }
 
+/** "7" → "Table 7"; named tables ("Family Hall") read as they are. */
+const tableName = (label: string) => (/^\d+$/.test(label) ? `Table ${label}` : label);
+
+const FILTERS = [
+  { value: "all", label: "All" },
+  { value: "busy", label: "Busy" },
+  { value: "free", label: "Free" },
+  { value: "off", label: "Turned off" },
+] as const;
+type Filter = (typeof FILTERS)[number]["value"];
+const matches = (t: Table, f: Filter) =>
+  f === "all" || (f === "off" ? !t.isActive : f === "busy" ? t.isActive && t.openOrders > 0 : t.isActive && t.openOrders === 0);
+
 export function TablesView({ slug, orderingEnabled, isOwner, branches }: Props) {
   const [adding, setAdding] = useState<string | null>(null);
   const [qr, setQr] = useState<Table | null>(null);
   const [editing, setEditing] = useState<Table | null>(null);
-  const total = branches.reduce((n, b) => n + b.tables.length, 0);
+  const [deleting, setDeleting] = useState<Table | null>(null);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+
+  const all = branches.flatMap((b) => b.tables);
+  const busy = all.filter((t) => t.isActive && t.openOrders > 0);
+  const stats: { label: string; value: string; sub: string; icon: LucideIcon }[] = [
+    { label: "Tables", value: String(all.length), sub: `${all.filter((t) => t.isActive).length} taking orders`, icon: QrCode },
+    { label: "Busy now", value: String(busy.length), sub: busy.length ? "with open orders" : "every table is free", icon: CircleDot },
+    { label: "Open orders", value: String(busy.reduce((n, t) => n + t.openOrders, 0)), sub: "not closed yet", icon: ClipboardList },
+    { label: "Open bills", value: formatMoney(busy.reduce((n, t) => n + t.openTotalMinor, 0)), sub: "waiting to be paid", icon: Receipt },
+  ];
+  const q = query.trim().toLowerCase();
+  const multiBranch = branches.length > 1;
 
   return (
-    <div className="grid gap-6 animate-fade-up">
+    <div className="grid gap-5 animate-fade-up">
       <PageHeader
         title="Tables & QR codes"
-        description="Every table gets its own QR. Guests see your menu and loyalty card; with ordering on, orders arrive tagged with the table."
+        description={
+          orderingEnabled
+            ? "Every table has its own QR. Guests scan it to see your menu, order and collect stamps; orders arrive tagged with the table."
+            : "Every table has its own QR. Guests scan it to see your menu and loyalty card."
+        }
         actions={
-          total > 0 && (
-            <Button asChild variant="secondary">
-              <Link href={`/app/${slug}/tables/print`} target="_blank">
-                <Printer className="size-4" /> Print all QR codes
-              </Link>
-            </Button>
-          )
+          <div className="flex gap-2">
+            {all.length > 0 && (
+              <Button asChild variant="secondary">
+                <Link href={`/app/${slug}/tables/print`} target="_blank">
+                  <Printer className="size-4" /> Print all QR codes
+                </Link>
+              </Button>
+            )}
+            {!multiBranch && branches[0] && (
+              <Button onClick={() => setAdding(branches[0]!.id)}>
+                <Plus className="size-4" /> Add tables
+              </Button>
+            )}
+          </div>
         }
       />
 
@@ -66,97 +125,299 @@ export function TablesView({ slug, orderingEnabled, isOwner, branches }: Props) 
         </Notice>
       )}
 
-      {branches.map((b) => (
-        <Card key={b.id} className="overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
-            <div>
-              <p className="font-semibold">{b.name}</p>
-              <p className="text-[13px] text-muted">{b.tables.length === 1 ? "1 table" : `${b.tables.length} tables`}</p>
-            </div>
-            <div className="flex gap-2">
-              {b.tables.length > 0 && (
-                <Button asChild variant="ghost" size="sm">
-                  <Link href={`/app/${slug}/tables/print?branch=${b.id}`} target="_blank">
-                    <Printer className="size-3.5" /> Print
-                  </Link>
-                </Button>
-              )}
-              <Button size="sm" onClick={() => setAdding(b.id)}>
-                <Plus className="size-3.5" /> Add tables
-              </Button>
-            </div>
-          </div>
-          {b.tables.length === 0 ? (
-            <div className="flex flex-col items-center px-6 py-12 text-center">
-              <div className="flex size-11 items-center justify-center rounded-full bg-brand-soft text-brand">
-                <UtensilsCrossed className="size-5" />
+      {all.length > 0 && (
+        <Card className="grid grid-cols-2 gap-px overflow-hidden bg-line lg:grid-cols-4">
+          {stats.map(({ label, value, sub, icon: Icon }) => (
+            <div key={label} className="flex items-start gap-3 bg-surface p-4">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand">
+                <Icon className="size-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-[13px] text-muted">{label}</p>
+                <p className="text-xl font-semibold tabular-nums tracking-tight">{value}</p>
+                <p className="truncate text-xs text-subtle">{sub}</p>
               </div>
-              <p className="mt-3 font-medium">No tables yet</p>
-              <p className="mt-1 max-w-xs text-sm text-muted">Add your tables, e.g. 1 to 12, then print a QR for each.</p>
-              <Button size="sm" className="mt-4" onClick={() => setAdding(b.id)}>
-                <Plus className="size-3.5" /> Add tables
-              </Button>
             </div>
-          ) : (
-            <ul className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4 lg:grid-cols-6">
-              {b.tables.map((t) => (
-                <li key={t.id} className={cn("group relative rounded-lg border border-line bg-canvas p-3 transition-colors hover:border-line-strong", !t.isActive && "opacity-60")}>
-                  <button type="button" onClick={() => setQr(t)} className="flex w-full flex-col items-center gap-1.5 text-center" aria-label={`Show QR for table ${t.label}`}>
-                    <QrCode className="size-6 text-brand" />
-                    <span className="text-sm font-semibold">Table {t.label}</span>
-                    {!t.isActive && (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-muted">
-                        <EyeOff className="size-3" /> Off
-                      </span>
-                    )}
-                  </button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      aria-label={`Options for table ${t.label}`}
-                      className="absolute right-1 top-1 flex size-7 items-center justify-center rounded-sm text-subtle opacity-0 transition hover:bg-surface hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100"
-                    >
-                      <MoreHorizontal className="size-4" />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-44">
-                      <DropdownMenuItem onSelect={() => setQr(t)}>
-                        <QrCode /> Show QR
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => setEditing(t)}>
-                        <Pencil /> Rename or turn off
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DeleteItem slug={slug} table={t} />
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </li>
-              ))}
-            </ul>
-          )}
+          ))}
         </Card>
-      ))}
+      )}
+
+      {all.length > 0 && (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="min-w-0 flex-1">
+            <Input
+              type="search"
+              aria-label="Find a table"
+              placeholder="Find a table, e.g. 7"
+              maxLength={20}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              leading={<Search className="size-4" />}
+            />
+          </div>
+          <div role="group" aria-label="Filter tables" className="flex max-w-full shrink-0 gap-0.5 overflow-x-auto rounded-lg border border-line bg-surface-2/60 p-1">
+            {FILTERS.map((f) => (
+              <button
+                key={f.value}
+                type="button"
+                aria-pressed={filter === f.value}
+                onClick={() => setFilter(f.value)}
+                className={cn(
+                  "flex h-8 shrink-0 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors focus-visible:outline-offset-[-2px]",
+                  filter === f.value ? "bg-surface text-ink shadow-card" : "text-muted hover:bg-surface hover:text-ink",
+                )}
+              >
+                {f.label}
+                <span className="text-xs tabular-nums text-subtle">{all.filter((t) => matches(t, f.value)).length}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {branches.map((b) => {
+        const shown = b.tables.filter((t) => matches(t, filter) && (!q || t.label.toLowerCase().includes(q) || tableName(t.label).toLowerCase().includes(q)));
+        const filtered = filter !== "all" || !!q;
+        return (
+          <section key={b.id} className="grid gap-3" aria-label={b.name}>
+            {multiBranch && (
+              <div className="flex items-center justify-between gap-3">
+                <p className="font-semibold">
+                  {b.name} <span className="font-normal text-muted">· {b.tables.length === 1 ? "1 table" : `${b.tables.length} tables`}</span>
+                </p>
+                <div className="flex gap-2">
+                  {b.tables.length > 0 && (
+                    <Button asChild variant="ghost" size="sm">
+                      <Link href={`/app/${slug}/tables/print?branch=${b.id}`} target="_blank">
+                        <Printer className="size-3.5" /> Print
+                      </Link>
+                    </Button>
+                  )}
+                  <Button size="sm" variant="secondary" onClick={() => setAdding(b.id)}>
+                    <Plus className="size-3.5" /> Add tables
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {b.tables.length === 0 ? (
+              <Card className="flex flex-col items-center px-6 py-14 text-center">
+                <div className="flex size-12 items-center justify-center rounded-full bg-brand-soft text-brand">
+                  <UtensilsCrossed className="size-5" />
+                </div>
+                <p className="mt-4 font-semibold">No tables yet</p>
+                <p className="mt-1 max-w-sm text-sm text-muted">Add your tables, e.g. 1 to 12, then print a QR for each. Guests scan it at the table.</p>
+                <Button className="mt-5" onClick={() => setAdding(b.id)}>
+                  <Plus className="size-4" /> Add tables
+                </Button>
+              </Card>
+            ) : shown.length === 0 ? (
+              <Card className="px-6 py-10 text-center text-sm text-muted">No tables match. Try another filter or name.</Card>
+            ) : (
+              <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                {shown.map((t) => (
+                  <TableCard
+                    key={t.id}
+                    slug={slug}
+                    table={t}
+                    orderingEnabled={orderingEnabled}
+                    onShowQr={() => setQr(t)}
+                    onEdit={() => setEditing(t)}
+                    onDelete={() => setDeleting(t)}
+                  />
+                ))}
+                {!filtered && (
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => setAdding(b.id)}
+                      className="flex size-full min-h-[132px] flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-line-strong text-sm font-medium text-muted transition-colors hover:border-brand hover:bg-brand-soft/40 hover:text-brand"
+                    >
+                      <Plus className="size-5" /> Add tables
+                    </button>
+                  </li>
+                )}
+              </ul>
+            )}
+          </section>
+        );
+      })}
 
       <AddDialog slug={slug} branchId={adding} onClose={() => setAdding(null)} />
       <QrDialog table={qr} onClose={() => setQr(null)} />
       <EditDialog slug={slug} table={editing} onClose={() => setEditing(null)} />
+      <DeleteDialog slug={slug} table={deleting} onClose={() => setDeleting(null)} />
     </div>
   );
 }
 
-function DeleteItem({ slug, table }: { slug: string; table: Table }) {
-  const [, startTransition] = useTransition();
+/** QR drawn in the browser; small and cached per URL while the page is open. */
+const qrCache = new Map<string, string>();
+function useQrSvg(url: string | null) {
+  // Bumped when a QR finishes drawing; the cache holds the result.
+  const [, setDrawn] = useState(0);
+  useEffect(() => {
+    if (!url || qrCache.has(url)) return;
+    let alive = true;
+    void QRCode.toString(url, { type: "svg", errorCorrectionLevel: "H", margin: 0 }).then((s) => {
+      qrCache.set(url, s);
+      if (alive) setDrawn((n) => n + 1);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [url]);
+  return url ? (qrCache.get(url) ?? null) : null;
+}
+
+function TableCard({
+  slug,
+  table,
+  orderingEnabled,
+  onShowQr,
+  onEdit,
+  onDelete,
+}: {
+  slug: string;
+  table: Table;
+  orderingEnabled: boolean;
+  onShowQr: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const svg = useQrSvg(table.url);
+  const name = tableName(table.label);
+  const isBusy = table.isActive && table.openOrders > 0;
+  const status = !table.isActive
+    ? { label: "Turned off", dot: "bg-line-strong", text: "text-muted" }
+    : isBusy
+      ? { label: "Busy", dot: "bg-accent", text: "text-accent" }
+      : { label: "Free", dot: "bg-success", text: "text-success" };
+
   return (
-    <DropdownMenuItem
-      className="text-danger"
-      onSelect={() =>
-        startTransition(async () => {
-          const res = await deleteTable(slug, table.id);
-          if (res.ok) toast.success(`Table ${table.label} deleted`);
-          else toast.error(res.error);
-        })
-      }
-    >
-      <Trash2 /> Delete
-    </DropdownMenuItem>
+    <li className={cn("group flex flex-col rounded-xl border border-line bg-surface shadow-card transition-shadow hover:shadow-pop", !table.isActive && "bg-surface/60")}>
+      <div className="flex items-center gap-4 p-4">
+        <button
+          type="button"
+          onClick={onShowQr}
+          aria-label={`Show QR for ${name}`}
+          className={cn("size-[72px] shrink-0 rounded-lg border border-line bg-white p-1.5 transition-transform hover:scale-105 [&_svg]:size-full", !table.isActive && "opacity-50")}
+        >
+          {svg ? <span className="block size-full" dangerouslySetInnerHTML={{ __html: svg }} /> : <span className="block size-full animate-pulse rounded bg-surface-2" />}
+        </button>
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-[17px] font-semibold leading-snug tracking-tight">{name}</p>
+          <p className={cn("mt-1 inline-flex items-center gap-1.5 text-[13px] font-medium", status.text)}>
+            <span className={cn("size-2 rounded-full", status.dot, isBusy && "animate-pulse")} />
+            {status.label}
+          </p>
+        </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            aria-label={`Options for ${name}`}
+            className="flex size-8 shrink-0 items-center justify-center self-start rounded-md text-subtle transition hover:bg-surface-2 hover:text-ink data-[state=open]:bg-surface-2"
+          >
+            <MoreHorizontal className="size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuItem onSelect={onShowQr}>
+              <QrCode /> Show QR
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <a href={table.url} target="_blank" rel="noreferrer">
+                <ExternalLink /> Open as guest
+              </a>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onEdit}>
+              <Pencil /> Rename
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onEdit}>
+              <Power /> {table.isActive ? "Turn off" : "Turn on"}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem className="text-danger" onSelect={onDelete}>
+              <Trash2 /> Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+
+      <div className="mt-auto flex items-center justify-between gap-2 border-t border-line px-4 py-2.5 text-[13px]">
+        {isBusy ? (
+          <Link href={`/app/${slug}/orders`} className="font-medium text-ink hover:underline">
+            {table.openOrders === 1 ? "1 open order" : `${table.openOrders} open orders`} · {formatMoney(table.openTotalMinor)}
+          </Link>
+        ) : (
+          <span className="text-muted">{!table.isActive ? "Shows the menu, no orders" : orderingEnabled ? "Ready for orders" : "Shows menu and card"}</span>
+        )}
+        <div className="flex shrink-0 items-center">
+          <Tooltip content="Copy link" side="top">
+            <button
+              type="button"
+              aria-label={`Copy link for ${name}`}
+              onClick={async () => {
+                await navigator.clipboard.writeText(table.url);
+                toast.success("Link copied");
+              }}
+              className="flex size-7 items-center justify-center rounded-md text-subtle transition-colors hover:bg-surface-2 hover:text-ink"
+            >
+              <Copy className="size-3.5" />
+            </button>
+          </Tooltip>
+          <Tooltip content="Download QR" side="top">
+            <button
+              type="button"
+              aria-label={`Download QR for ${name}`}
+              disabled={!svg}
+              onClick={() => downloadSvg(svg!, table.label)}
+              className="flex size-7 items-center justify-center rounded-md text-subtle transition-colors hover:bg-surface-2 hover:text-ink disabled:opacity-50"
+            >
+              <Download className="size-3.5" />
+            </button>
+          </Tooltip>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function downloadSvg(svg: string, label: string) {
+  const href = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+  Object.assign(document.createElement("a"), { href, download: `table-${label}-qr.svg` }).click();
+  URL.revokeObjectURL(href);
+}
+
+function DeleteDialog({ slug, table, onClose }: { slug: string; table: Table | null; onClose: () => void }) {
+  const [pending, startTransition] = useTransition();
+  return (
+    <Dialog open={!!table} onOpenChange={(o) => !o && onClose()}>
+      {table && (
+        <DialogContent title={`Delete ${tableName(table.label)}?`} description="Its printed QR stops working. Past orders keep their history.">
+          <div className="flex justify-end gap-2">
+            <DialogClose asChild>
+              <Button type="button" variant="secondary">
+                Keep it
+              </Button>
+            </DialogClose>
+            <Button
+              variant="danger"
+              loading={pending}
+              onClick={() =>
+                startTransition(async () => {
+                  const res = await deleteTable(slug, table.id);
+                  if (res.ok) {
+                    toast.success(`${tableName(table.label)} deleted`);
+                    onClose();
+                  } else toast.error(res.error);
+                })
+              }
+            >
+              Delete table
+            </Button>
+          </div>
+        </DialogContent>
+      )}
+    </Dialog>
   );
 }
 
@@ -247,21 +508,12 @@ function AddDialog({ slug, branchId, onClose }: { slug: string; branchId: string
 }
 
 function QrDialog({ table, onClose }: { table: Table | null; onClose: () => void }) {
-  const [svg, setSvg] = useState<string | null>(null);
-  useEffect(() => {
-    if (!table) return;
-    let alive = true;
-    void QRCode.toString(table.url, { type: "svg", errorCorrectionLevel: "H", margin: 0 }).then((s) => alive && setSvg(s));
-    return () => {
-      alive = false;
-      setSvg(null);
-    };
-  }, [table]);
+  const svg = useQrSvg(table?.url ?? null);
 
   return (
     <Dialog open={!!table} onOpenChange={(o) => !o && onClose()}>
       {table && (
-        <DialogContent title={`Table ${table.label}`} description="Guests scan this to see the menu, order and collect stamps.">
+        <DialogContent title={tableName(table.label)} description="Guests scan this to see the menu, order and collect stamps.">
           <div className="mx-auto w-56 rounded-xl border border-line bg-white p-4 [&_svg]:h-auto [&_svg]:w-full">
             {svg ? <div dangerouslySetInnerHTML={{ __html: svg }} /> : <div className="aspect-square animate-pulse rounded bg-surface-2" />}
           </div>
@@ -270,11 +522,7 @@ function QrDialog({ table, onClose }: { table: Table | null; onClose: () => void
               variant="secondary"
               size="sm"
               disabled={!svg}
-              onClick={() => {
-                const href = URL.createObjectURL(new Blob([svg!], { type: "image/svg+xml" }));
-                Object.assign(document.createElement("a"), { href, download: `table-${table.label}-qr.svg` }).click();
-                URL.revokeObjectURL(href);
-              }}
+              onClick={() => downloadSvg(svg!, table.label)}
             >
               <Download className="size-3.5" /> SVG
             </Button>
@@ -304,7 +552,7 @@ function EditDialog({ slug, table, onClose }: { slug: string; table: Table | nul
   return (
     <Dialog open={!!table} onOpenChange={(o) => !o && onClose()}>
       {table && (
-        <DialogContent title={`Table ${table.label}`} description="Turned-off tables can't take orders; their QR still shows the menu.">
+        <DialogContent title={tableName(table.label)} description="Turned-off tables can't take orders; their QR still shows the menu.">
           <EditForm key={table.id} slug={slug} table={table} onDone={onClose} />
         </DialogContent>
       )}

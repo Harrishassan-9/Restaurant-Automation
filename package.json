@@ -15,13 +15,14 @@
         "stripe:setup": "node --env-file=.env scripts/stripe-setup.mjs",
         "admin:grant": "node --env-file=.env scripts/grant-admin.mjs",
         "db:seed-demo": "node --env-file=.env scripts/seed-demo.mjs",
-    "db:seed-islamabad": "node --env-file=.env scripts/seed-islamabad.mjs"
+        "db:seed-islamabad": "node --env-file=.env scripts/seed-islamabad.mjs"
     },
     "dependencies": {
         "@react-pdf/renderer": "^4.9.2",
         "@supabase/ssr": "^0.12.7",
         "@supabase/supabase-js": "^2.120.0",
         "clsx": "^2.1.1",
+        "country-flag-icons": "^1.6.20",
         "lucide-react": "^1.91.0",
         "next": "16.5.1",
         "qrcode": "^1.5.4",

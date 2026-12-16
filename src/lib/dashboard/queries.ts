@@ -93,15 +93,18 @@ export async function getAlmostThere(orgId: string, limit = 5): Promise<AlmostTh
 
 export interface Attention {
   newOrders: number;
+  /** Orders not closed or cancelled yet at the branch, the same total as the Orders board. */
+  openOrders: number;
   unhappy: { id: string; rating: number; comment: string | null; created_at: string; customer: { display_name: string | null; phone_e164: string } | null }[];
   daily: { day: string; visits: number; new_members: number; rewards_unlocked: number; rewards_redeemed: number }[];
 }
 
 /** Dashboard extras: orders waiting, recent unhappy feedback and 30 days of daily totals. */
-export async function getAttention(orgId: string): Promise<Attention> {
+export async function getAttention(orgId: string, branchId: string): Promise<Attention> {
   const supabase = await createClient();
-  const [orders, feedback, daily] = await Promise.all([
-    supabase.from("orders").select("id", { count: "exact", head: true }).eq("organization_id", orgId).eq("status", "placed"),
+  const [orders, open, feedback, daily] = await Promise.all([
+    supabase.from("orders").select("id", { count: "exact", head: true }).eq("organization_id", orgId).eq("branch_id", branchId).eq("status", "placed"),
+    supabase.from("orders").select("id", { count: "exact", head: true }).eq("organization_id", orgId).eq("branch_id", branchId).in("status", ["placed", "accepted", "ready", "served"]),
     supabase
       .from("feedback")
       .select("id, rating, comment, created_at, customer:customers(display_name, phone_e164)")
@@ -112,7 +115,7 @@ export async function getAttention(orgId: string): Promise<Attention> {
       .limit(10),
     supabase.rpc("restaurant_daily_stats", { p_org: orgId, p_days: 30 }),
   ]);
-  for (const res of [orders, feedback, daily]) {
+  for (const res of [orders, open, feedback, daily]) {
     if (res.error) {
       log.error("attention query failed", { orgId, error: res.error });
       throw res.error;
@@ -120,6 +123,7 @@ export async function getAttention(orgId: string): Promise<Attention> {
   }
   return {
     newOrders: orders.count ?? 0,
+    openOrders: open.count ?? 0,
     unhappy: (feedback.data ?? []) as Attention["unhappy"],
     daily: daily.data ?? [],
   };

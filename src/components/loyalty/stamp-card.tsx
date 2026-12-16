@@ -3,6 +3,8 @@ import { cn, initials } from "@/lib/utils";
 
 export interface StampCardProps {
   restaurantName: string;
+  /** Uploaded restaurant logo; falls back to initials. */
+  logoUrl?: string | null;
   brandColor: string;
   rewardTitle: string;
   visitsRequired: number;
@@ -20,6 +22,7 @@ export interface StampCardProps {
  */
 export function StampCard({
   restaurantName,
+  logoUrl,
   brandColor,
   rewardTitle,
   visitsRequired,
@@ -41,9 +44,14 @@ export function StampCard({
       <div aria-hidden="true" className="absolute -bottom-16 -left-8 size-36 rounded-full bg-black/10" />
 
       <div className="relative flex items-center gap-3">
-        <div className="flex size-10 items-center justify-center rounded-full bg-white/20 text-sm font-semibold backdrop-blur">
-          {initials(restaurantName) || "R"}
-        </div>
+        {logoUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element -- public storage URL, shown small
+          <img src={logoUrl} alt="" className="size-10 shrink-0 rounded-full bg-white object-cover ring-2 ring-white/40" />
+        ) : (
+          <div className="flex size-10 items-center justify-center rounded-full bg-white/20 text-sm font-semibold backdrop-blur">
+            {initials(restaurantName) || "R"}
+          </div>
+        )}
         <div className="min-w-0">
           <p className="truncate text-[15px] font-semibold leading-tight">{restaurantName || "Your restaurant"}</p>
           <p className="text-xs text-white/75">Loyalty card</p>

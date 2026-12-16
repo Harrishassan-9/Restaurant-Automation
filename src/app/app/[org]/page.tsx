@@ -11,9 +11,10 @@ import { Skeleton } from "@/components/ui/spinner";
 import { requireRestaurant } from "@/lib/auth/session";
 import { getPlanUsage } from "@/lib/billing/usage";
 import { getAlmostThere, getAttention, getOverview } from "@/lib/dashboard/queries";
-import { formatMoney, pluralize } from "@/lib/format";
+import { formatMoney, isoDaysAgo, pluralize } from "@/lib/format";
 import { getCurrentProgram } from "@/lib/loyalty/queries";
 import { formatPkMobile } from "@/lib/phone";
+import { getRestaurantBrand } from "@/lib/restaurant-brand";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
 
@@ -35,15 +36,21 @@ async function Overview({ params }: { params: Promise<{ org: string }> }) {
   const ctx = await requireRestaurant(org);
   const orgId = ctx.restaurant.organization_id;
   const supabase = await createClient();
-  const [program, stats, usage, almost, attention, profile] = await Promise.all([
+  const [program, stats, usage, almost, attention, profile, brand, ratings] = await Promise.all([
     getCurrentProgram(orgId),
     getOverview(orgId),
     getPlanUsage(orgId),
     getAlmostThere(orgId),
-    getAttention(orgId),
+    getAttention(orgId, ctx.branch.id),
     supabase.from("profiles").select("full_name").eq("id", ctx.user.id).maybeSingle(),
+    getRestaurantBrand(orgId),
+    // Feedback is owner/manager only (RLS); others get no rows and don't see the card.
+    supabase.from("feedback").select("rating").eq("organization_id", orgId).gte("created_at", isoDaysAgo(30)),
   ]);
   const base = `/app/${org}`;
+  const ratingList = (ratings.data ?? []).map((r) => r.rating);
+  const ratingCount = ratingList.length;
+  const ratingAvg = ratingCount ? sum(ratingList) / ratingCount : null;
   const isLive = usage.plan === "pro";
   const { daily } = attention;
   const visits30 = sum(daily.map((d) => d.visits));
@@ -91,8 +98,8 @@ async function Overview({ params }: { params: Promise<{ org: string }> }) {
           .slice(0, 3)
           .join(", "),
         tag: { label: "One visit away", tone: "brand" },
-        href: isLive ? `${base}/messages` : `${base}/billing`,
-        cta: isLive ? "Nudge" : "See Pro",
+        href: `${base}/customers`,
+        cta: "View",
       });
     }
     if (stats.atRisk > 0) {
@@ -101,8 +108,8 @@ async function Overview({ params }: { params: Promise<{ org: string }> }) {
         title: `Win back ${pluralize(stats.atRisk, "lapsed guest")}`,
         subject: "No visit in 30+ days",
         tag: { label: "Lapsed", tone: "warning" },
-        href: isLive ? `${base}/messages` : `${base}/billing`,
-        cta: isLive ? "Message" : "See Pro",
+        href: `${base}/customers?segment=at-risk`,
+        cta: "View",
       });
     }
   }
@@ -118,7 +125,10 @@ async function Overview({ params }: { params: Promise<{ org: string }> }) {
   ] as const;
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-5 animate-fade-up">
+    // Laptop and up: exactly one screen (viewport minus the 56px top bar and the content padding).
+    // The bottom row takes the height that's left; the two lists scroll inside their cards and the
+    // loyalty card stays whole. Below ~670px of height the page scrolls rather than squash it.
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5 animate-fade-up xl:flex xl:h-[calc(100dvh-110px)] xl:min-h-[560px] xl:flex-col">
       {/* Greeting + the counter's shortcuts */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -129,12 +139,7 @@ async function Overview({ params }: { params: Promise<{ org: string }> }) {
           <Button asChild variant="secondary">
             <Link href={`${base}/orders`}>
               <ClipboardList className="size-4" /> Orders
-              {attention.newOrders > 0 && <span className="rounded-full bg-accent px-1.5 text-xs font-semibold tabular-nums text-white">{attention.newOrders}</span>}
-            </Link>
-          </Button>
-          <Button asChild>
-            <Link href={`${base}/stamp`}>
-              <Stamp className="size-4" /> Stamp a visit
+              {attention.openOrders > 0 && <span className="rounded-full bg-accent px-1.5 text-xs font-semibold tabular-nums text-white">{attention.openOrders}</span>}
             </Link>
           </Button>
         </div>
@@ -157,7 +162,7 @@ async function Overview({ params }: { params: Promise<{ org: string }> }) {
       {/* Today strip */}
       <Card className="grid grid-cols-2 gap-px overflow-hidden bg-line lg:grid-cols-4">
         {tiles.map(({ label, value, sub, icon: Icon, tone }) => (
-          <div key={label} className="flex items-start gap-3 bg-surface p-4 sm:p-5">
+          <div key={label} className="flex items-start gap-3 bg-surface p-4 sm:p-5 xl:py-4 [@media(max-height:820px)]:xl:py-3">
             <span
               className={cn(
                 "flex size-9 shrink-0 items-center justify-center rounded-lg",
@@ -177,44 +182,45 @@ async function Overview({ params }: { params: Promise<{ org: string }> }) {
         ))}
       </Card>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
-        {/* Left: who came in */}
-        <div className="grid content-start gap-4">
-          <Card className="flex flex-col">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
-              <div>
-                <p className="font-semibold">Recent visits</p>
-                <p className="text-[13px] text-muted">{pluralize(visits30, "visit")} in the last 30 days</p>
-              </div>
-              <Link href={`${base}/customers`} className="text-[13px] text-muted transition-colors hover:text-ink">
-                All customers
-              </Link>
+      <div className="grid gap-4 xl:min-h-0 xl:flex-1 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_340px]">
+        {/* Who came in */}
+        {/* contain:size: the lists don't set the row height, the loyalty card column does */}
+        <Card className="flex flex-col xl:[contain:size]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
+            <div>
+              <p className="font-semibold">Recent visits</p>
+              <p className="text-[13px] text-muted">{pluralize(visits30, "visit")} in the last 30 days</p>
             </div>
-            {stats.recentVisits.length === 0 ? (
-              <EmptyVisits base={base} />
-            ) : (
-              <ActivityFeed
-                empty="No visits yet."
-                items={stats.recentVisits.map((v) => ({
-                  id: v.id,
-                  at: v.created_at,
-                  who: guestName(v.customer),
-                  amount: formatMoney(v.bill_amount_minor),
-                  reward: !!v.reward_id,
-                  note: v.result === "below_minimum_spend" ? "Below minimum" : v.result === "daily_limit_reached" ? "Already today" : undefined,
-                }))}
-              />
-            )}
-          </Card>
-          <TaskList
-            tasks={tasks}
-            info="New orders, unhappy guests from the last week, guests one visit from a reward and guests who stopped coming."
-            allClear="No orders waiting, no unhappy guests and nobody slipping away."
-          />
-        </div>
+            <Link href={`${base}/customers`} className="text-[13px] text-muted transition-colors hover:text-ink">
+              All customers
+            </Link>
+          </div>
+          {stats.recentVisits.length === 0 ? (
+            <EmptyVisits base={base} />
+          ) : (
+            <ActivityFeed
+              className="xl:mb-2 xl:max-h-none xl:min-h-0 xl:flex-1"
+              empty="No visits yet."
+              items={stats.recentVisits.map((v) => ({
+                id: v.id,
+                at: v.created_at,
+                who: guestName(v.customer),
+                amount: formatMoney(v.bill_amount_minor),
+                reward: !!v.reward_id,
+                note: v.result === "below_minimum_spend" ? "Below minimum" : v.result === "daily_limit_reached" ? "Already today" : undefined,
+              }))}
+            />
+          )}
+        </Card>
+        <TaskList
+          className="xl:[contain:size] xl:[&_ul]:mb-2 xl:[&_ul]:max-h-none xl:[&_ul]:min-h-0 xl:[&_ul]:flex-1"
+          tasks={tasks}
+          info="New orders, unhappy guests from the last week, guests one visit from a reward and guests who stopped coming."
+          allClear="No orders waiting, no unhappy guests and nobody slipping away."
+        />
 
-        {/* Right: your card and what it's earning */}
-        <Card className="h-fit overflow-hidden">
+        {/* Your card and what it's earning */}
+        <Card className="flex flex-col overflow-hidden xl:[contain:size]">
           <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
             <p className="font-semibold">Your loyalty card</p>
             {ctx.can.manageProgram && (
@@ -223,31 +229,45 @@ async function Overview({ params }: { params: Promise<{ org: string }> }) {
               </Link>
             )}
           </div>
-          <div className="bg-surface-2/60 px-5 py-6">
+          {/* The card sits centred in whatever room the row leaves (my-auto: never pushed upward). */}
+          <div className="flex min-h-0 flex-1 flex-col bg-surface-2/60 px-5 py-3">
             {program ? (
               <StampCard
                 restaurantName={ctx.restaurant.name}
-                brandColor="#0B8A5E"
+                logoUrl={brand.logoUrl}
+                brandColor={brand.brandColor}
                 rewardTitle={program.reward_title}
                 visitsRequired={program.visits_required}
                 stamps={Math.min(2, program.visits_required - 1)}
                 minSpendLabel={program.min_spend_minor > 0 ? `Stamps on bills of ${formatMoney(program.min_spend_minor)} or more` : "Every visit earns a stamp"}
+                className="w-full shrink-0 !p-4 xl:my-auto [@media(max-height:720px)]:xl:[zoom:0.88]"
               />
             ) : (
               <p className="py-8 text-center text-sm text-muted">Your card shows here once it&apos;s designed.</p>
             )}
           </div>
-          <dl className="divide-y divide-line">
+          <dl className="grid shrink-0 grid-cols-2 gap-px border-t border-line bg-line xl:grid-cols-4">
             {[
-              { label: "Rewards unlocked", value: stats.rewardsUnlocked30d, hint: "last 30 days" },
-              { label: "Rewards redeemed", value: stats.rewardsRedeemed30d, hint: "last 30 days" },
-              { label: "One visit away", value: almost.total, hint: "ready for a nudge" },
+              { label: "Unlocked", value: stats.rewardsUnlocked30d.toLocaleString("en-US"), hint: "Rewards unlocked in the last 30 days" },
+              { label: "Redeemed", value: stats.rewardsRedeemed30d.toLocaleString("en-US"), hint: "Rewards redeemed in the last 30 days" },
+              { label: "1 visit away", value: almost.total.toLocaleString("en-US"), hint: "Guests one visit from a reward, ready for a nudge" },
+              ...(ctx.can.exportCustomers
+                ? [{ label: "Rating", value: ratingAvg === null ? "None" : `${ratingAvg.toFixed(1)} ★`, hint: ratingCount ? `Average of ${pluralize(ratingCount, "rating")} in the last 30 days` : "No ratings in the last 30 days", href: `${base}/feedback` }]
+                : []),
             ].map((r) => (
-              <div key={r.label} className="flex items-baseline justify-between gap-3 px-5 py-3">
-                <dt className="text-sm">
-                  {r.label} <span className="text-xs text-subtle">{r.hint}</span>
+              <div key={r.label} className="bg-surface px-3 py-2">
+                <dt className="truncate text-xs text-muted" title={r.hint}>
+                  {r.label}
                 </dt>
-                <dd className="font-semibold tabular-nums">{r.value.toLocaleString("en-US")}</dd>
+                <dd className="font-semibold tabular-nums">
+                  {"href" in r && r.href ? (
+                    <Link href={r.href} className="hover:underline">
+                      {r.value}
+                    </Link>
+                  ) : (
+                    r.value
+                  )}
+                </dd>
               </div>
             ))}
           </dl>

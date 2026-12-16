@@ -5,6 +5,7 @@ import { Skeleton } from "@/components/ui/spinner";
 import { requireRestaurant } from "@/lib/auth/session";
 import { getCurrentProgram } from "@/lib/loyalty/queries";
 import { guestUrl, qrSvg } from "@/lib/qr";
+import { getRestaurantBrand } from "@/lib/restaurant-brand";
 import { ProgramForm } from "./program-form";
 
 export const metadata: Metadata = { title: "Loyalty card" };
@@ -22,13 +23,15 @@ async function SetupContent({ params }: { params: Promise<{ org: string }> }) {
   const ctx = await requireRestaurant(org);
   if (!ctx.can.manageProgram) notFound();
 
-  const program = await getCurrentProgram(ctx.restaurant.organization_id);
+  const [program, brand] = await Promise.all([getCurrentProgram(ctx.restaurant.organization_id), getRestaurantBrand(ctx.restaurant.organization_id)]);
   const url = guestUrl(ctx.branch.public_code);
 
   return (
     <ProgramForm
       slug={org}
       restaurantName={ctx.restaurant.name}
+      logoUrl={brand.logoUrl}
+      brandColor={brand.brandColor}
       isLive={ctx.restaurant.plan === "pro"}
       guestUrl={url}
       qrSvg={await qrSvg(url)}

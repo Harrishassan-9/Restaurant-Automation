@@ -50,7 +50,7 @@ export function CustomersToolbar({ q, segment }: { q: string; segment: string })
         <Input
           type="search"
           aria-label="Search customers"
-          placeholder="Search by name or number, e.g. 0300 123"
+          placeholder="Name or phone, e.g. 0300 1234"
           value={value}
           onChange={(e) => setValue(e.target.value)}
           leading={pending ? <Spinner className="size-4" /> : <Search className="size-4" />}
@@ -63,7 +63,7 @@ export function CustomersToolbar({ q, segment }: { q: string; segment: string })
           }
         />
       </div>
-      <nav aria-label="Customer segments" className="-mx-1 flex gap-1 overflow-x-auto px-1">
+      <nav aria-label="Customer segments" className="flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-lg border border-line bg-surface-2/60 p-1">
         {SEGMENT_TABS.map((t) => {
           const active = segment === t.value;
           return (
@@ -73,8 +73,9 @@ export function CustomersToolbar({ q, segment }: { q: string; segment: string })
               scroll={false}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "h-9 shrink-0 rounded-md px-3 text-[13px] font-medium leading-9 transition-colors",
-                active ? "bg-surface text-ink shadow-card ring-1 ring-line" : "text-muted hover:bg-surface-2 hover:text-ink",
+                // Outline drawn inside the tab: the scrolling row would clip one drawn outside.
+                "h-8 shrink-0 rounded-md px-3 text-[13px] font-medium leading-8 transition-colors focus-visible:outline-offset-[-2px]",
+                active ? "bg-surface text-ink shadow-card" : "text-muted hover:bg-surface hover:text-ink",
               )}
             >
               {t.label}

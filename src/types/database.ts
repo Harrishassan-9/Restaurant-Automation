@@ -777,7 +777,7 @@ isOneToOne: false
 { Args: { "p_branch_code": string,"p_diner"?: string }; Returns: Json
                            },
 "guest_check_in":
-{ Args: { "p_branch_code": string,"p_diner": string,"p_ref"?: string }; Returns: Json
+{ Args: { "p_branch_code": string,"p_diner": string,"p_fresh"?: boolean,"p_ref"?: string }; Returns: Json
                            },
 "guest_leave_feedback":
 { Args: { "p_branch_code": string,"p_comment": string,"p_diner": string,"p_rating": number,"p_visit": string }; Returns: undefined
@@ -786,7 +786,7 @@ isOneToOne: false
 { Args: { "p_branch_code": string }; Returns: Json
                            },
 "guest_orders":
-{ Args: { "p_branch_code": string,"p_diner": string }; Returns: Json
+{ Args: { "p_branch_code": string,"p_diner": string,"p_table_code"?: string }; Returns: Json
                            },
 "guest_place_order":
 { Args: { "p_branch_code": string,"p_diner": string,"p_items": Json,"p_note"?: string,"p_table_code": string }; Returns: Json
@@ -796,6 +796,9 @@ isOneToOne: false
                            },
 "guest_table":
 { Args: { "p_branch_code": string,"p_table_code": string }; Returns: Json
+                           },
+"guest_visits":
+{ Args: { "p_branch_code": string,"p_diner": string }; Returns: Json
                            },
 "invite_member":
 { Args: { "p_branch": string,"p_email": string,"p_org": string,"p_role": Database["public"]['Enums']["org_role"],"p_token_hash": string }; Returns: string

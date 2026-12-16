@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { normalizePkMobile } from "@/lib/phone";
+import { normalizePhone } from "@/lib/phone";
 
 export const CITIES = [
   { value: "Islamabad", province: "islamabad" },
@@ -49,9 +49,9 @@ export const registerSchema = restaurantDetailsSchema.extend({
     .trim()
     .transform((v, ctx) => {
       if (!v) return null;
-      const e164 = normalizePkMobile(v);
+      const e164 = normalizePhone(v);
       if (!e164) {
-        ctx.addIssue({ code: "custom", message: "Enter a Pakistani mobile number, e.g. 0300 1234567" });
+        ctx.addIssue({ code: "custom", message: "Enter a valid mobile number, e.g. 0300 1234567" });
         return z.NEVER;
       }
       return e164;

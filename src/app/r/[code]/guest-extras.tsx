@@ -1,18 +1,18 @@
 "use client";
 
-import { Cake, Check, ChefHat, Copy, CreditCard, FileText, HandPlatter, Receipt, Send, Star, UserPlus } from "lucide-react";
+import { Cake, Check, ChefHat, Copy, CreditCard, FileText, Gift, HandPlatter, Receipt, Send, Stamp, Star, UserPlus } from "lucide-react";
 import { useState, useSyncExternalStore, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
 import { Notice } from "@/components/ui/misc";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/components/ui/toaster";
-import { formatMoney } from "@/lib/format";
+import { formatDate, formatMoney } from "@/lib/format";
 import type { GuestCard } from "@/lib/guest/card";
-import type { GuestOrder } from "@/lib/guest/ordering";
+import type { GuestOrder, GuestVisit } from "@/lib/guest/ordering";
 import { cn } from "@/lib/utils";
 import { saveBirthday, sendFeedback } from "./actions";
-import type { Strings } from "./i18n";
+import { tableName, type Strings } from "./i18n";
 
 function Panel({ children, className }: { children: React.ReactNode; className?: string }) {
   return <div className={cn("rounded-2xl border border-line bg-surface p-5 shadow-card animate-fade-up", className)}>{children}</div>;
@@ -22,11 +22,56 @@ function Panel({ children, className }: { children: React.ReactNode; className?:
 // Orders
 // -----------------------------------------------------------------------------
 
+/** Bills stamped on the card: at the counter, by the waiter, or a closed table order. */
+function VisitHistory({ visits, t }: { visits: GuestVisit[]; t: Strings }) {
+  return (
+    <Panel className="p-0">
+      <div className="flex items-center gap-3 border-b border-line px-5 py-4">
+        <span className="flex size-10 items-center justify-center rounded-full bg-brand-soft text-brand">
+          <Stamp className="size-5" />
+        </span>
+        <div>
+          <p className="text-lg font-semibold">{t.yourVisits}</p>
+          <p className="text-sm text-muted">{t.yourVisitsHint}</p>
+        </div>
+      </div>
+      <ul className="divide-y divide-line">
+        {visits.map((v) => {
+          const status = v.reward_unlocked
+            ? { icon: Gift, text: t.visitReward, tone: "text-accent" }
+            : v.result === "counted"
+              ? { icon: Check, text: t.visitStamped, tone: "text-success" }
+              : { icon: Receipt, text: v.result === "below_minimum_spend" ? t.visitBelowMin : t.visitSameDay, tone: "text-muted" };
+          const Icon = status.icon;
+          return (
+            <li key={v.id} className="px-5 py-3.5">
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="text-base font-medium" dir="ltr">
+                  {formatDate(v.created_at, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
+                </p>
+                <p className="text-base font-semibold tabular-nums" dir="ltr">
+                  {formatMoney(v.bill_amount_minor)}
+                </p>
+              </div>
+              <div className="mt-1 flex items-center justify-between gap-3 text-sm">
+                <span className={cn("inline-flex items-center gap-1.5 font-medium", status.tone)}>
+                  <Icon className="size-4" /> {status.text}
+                </span>
+                <span className="shrink-0 whitespace-nowrap text-muted">{v.order_number ? t.orderNo(v.order_number) : t.atCounter}</span>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
+  );
+}
+
 const STEPS: GuestOrder["status"][] = ["placed", "accepted", "ready", "served"];
 const STEP_ICON = { placed: Send, accepted: ChefHat, ready: HandPlatter, served: Check } as const;
 
-export function GuestOrders({ orders, t, branchCode }: { orders: GuestOrder[]; t: Strings; branchCode: string }) {
-  if (orders.length === 0) {
+export function GuestOrders({ orders, visits, t, branchCode }: { orders: GuestOrder[]; visits: GuestVisit[]; t: Strings; branchCode: string }) {
+  if (orders.length === 0 && visits.length === 0) {
     return (
       <Panel className="text-center">
         <Receipt className="mx-auto size-8 text-subtle" />
@@ -43,7 +88,7 @@ export function GuestOrders({ orders, t, branchCode }: { orders: GuestOrder[]; t
             <div className="flex items-center justify-between gap-3">
               <p className="text-lg font-semibold" dir="ltr">
                 #{o.number}
-                {o.table ? <span className="ms-2 text-sm font-medium text-muted">{t.table(o.table)}</span> : null}
+                {o.table ? <span className="ms-2 text-sm font-medium text-muted">{tableName(t, o.table)}</span> : null}
               </p>
               <span
                 className={cn(
@@ -111,6 +156,7 @@ export function GuestOrders({ orders, t, branchCode }: { orders: GuestOrder[]; t
           </Panel>
         );
       })}
+      {visits.length > 0 && <VisitHistory visits={visits} t={t} />}
     </div>
   );
 }
