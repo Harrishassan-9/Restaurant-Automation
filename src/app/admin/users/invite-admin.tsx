@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, Mail, ShieldPlus } from "lucide-react";
+import { Check, Copy, Mail, ShieldPlus, User } from "lucide-react";
 import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent } from "@/components/ui/dialog";
@@ -14,8 +14,11 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/;
 
 export function InviteAdmin() {
   const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [nameTouched, setNameTouched] = useState(false);
   const [email, setEmail] = useState("");
   const [touched, setTouched] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<AdminInviteSent | null>(null);
   const [pending, startTransition] = useTransition();
@@ -23,8 +26,14 @@ export function InviteAdmin() {
   const trimmed = email.trim();
   const emailValid = EMAIL_RE.test(trimmed);
   const liveEmailError = touched && trimmed && !emailValid ? "That doesn't look like an email address" : undefined;
+  const trimmedName = name.trim();
+  const nameValid = trimmedName.length >= 2;
+  const liveNameError = nameTouched && !nameValid ? "Enter their full name" : undefined;
 
   const reset = () => {
+    setName("");
+    setNameTouched(false);
+    setErrors({});
     setEmail("");
     setTouched(false);
     setError(null);
@@ -34,11 +43,14 @@ export function InviteAdmin() {
   const submit = () =>
     startTransition(async () => {
       setError(null);
-      const res = await inviteAdmin({ email: trimmed });
+      const res = await inviteAdmin({ email: trimmed, fullName: trimmedName });
       if (res.ok) {
         setSent(res.data);
-        toast.success(`${trimmed} is now a platform admin`);
-      } else setError(res.fieldErrors?.email ?? res.error);
+        toast.success(`${trimmedName} is now a platform admin`);
+      } else {
+        setErrors(res.fieldErrors ?? {});
+        if (!res.fieldErrors) setError(res.error);
+      }
     });
 
   return (
@@ -91,20 +103,38 @@ export function InviteAdmin() {
               onSubmit={(e) => {
                 e.preventDefault();
                 setTouched(true);
-                if (emailValid) submit();
+                setNameTouched(true);
+                if (emailValid && nameValid) submit();
               }}
             >
-              <Field label="Email" htmlFor="admin-email" error={liveEmailError} success={emailValid ? "Looks good" : undefined}>
+              <Field label="Full name" htmlFor="admin-name" error={errors.fullName ?? liveNameError} success={nameValid ? "Looks good" : undefined}>
                 <Input
-                  {...fieldAria("admin-email", liveEmailError)}
+                  {...fieldAria("admin-name", errors.fullName ?? liveNameError)}
+                  placeholder="e.g. Ayesha Khan"
+                  maxLength={120}
+                  autoComplete="off"
+                  autoFocus
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    setErrors({});
+                    setError(null);
+                  }}
+                  onBlur={() => setNameTouched(true)}
+                  leading={<User className="size-4" />}
+                />
+              </Field>
+              <Field label="Email" htmlFor="admin-email" error={errors.email ?? liveEmailError} success={emailValid ? "Looks good" : undefined}>
+                <Input
+                  {...fieldAria("admin-email", errors.email ?? liveEmailError)}
                   type="email"
                   placeholder="e.g. ayesha@regulars.pk"
                   maxLength={254}
                   autoComplete="off"
-                  autoFocus
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);
+                    setErrors({});
                     setError(null);
                   }}
                   onBlur={() => setTouched(true)}
@@ -118,7 +148,7 @@ export function InviteAdmin() {
                     Cancel
                   </Button>
                 </DialogClose>
-                <Button type="submit" loading={pending} disabled={!trimmed}>
+                <Button type="submit" loading={pending} disabled={!trimmed || !trimmedName}>
                   <Check className="size-4" /> Add admin
                 </Button>
               </div>

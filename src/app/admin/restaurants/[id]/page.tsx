@@ -13,13 +13,24 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { RestaurantActivity } from "../../admin-charts";
 import { StatusBadge } from "../../restaurant-table";
 import { RestaurantActions } from "./restaurant-actions";
+import { Suspense } from "react";
+import { PageSkeleton } from "../../page-skeleton";
 
 export const metadata: Metadata = { title: "Restaurant" };
 
 const log = createLogger("admin.restaurant");
 const usd = (minor: number) => `$${(minor / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
-export default async function AdminRestaurant({ params }: PageProps<"/admin/restaurants/[id]">) {
+/** Static shell: navigation shows the skeleton instantly while the data loads. */
+export default function AdminRestaurant(props: PageProps<"/admin/restaurants/[id]">) {
+  return (
+    <Suspense fallback={<PageSkeleton />}>
+      <AdminRestaurantContent {...props} />
+    </Suspense>
+  );
+}
+
+async function AdminRestaurantContent({ params }: PageProps<"/admin/restaurants/[id]">) {
   await requirePlatformAdmin();
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();

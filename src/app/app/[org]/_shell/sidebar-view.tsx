@@ -1,5 +1,6 @@
 "use client";
 
+import { ThemeToggle } from "@/components/ui/theme-toggle";
 import {
   Check,
   ChevronsUpDown,
@@ -13,10 +14,12 @@ import {
   MessageSquareQuote,
   LogOut,
   Menu,
+  MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
   Printer,
+  Search,
   QrCode,
   Settings,
   Sparkles,
@@ -29,10 +32,11 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { signOut } from "@/app/(auth)/actions";
 import { LogoMark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
+import { CommandPalette, type PaletteEntry } from "@/components/ui/command-palette";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -49,6 +53,8 @@ import { SIDEBAR_COOKIE } from "@/lib/ui-prefs";
 import { cn, initials } from "@/lib/utils";
 import { setActiveBranch } from "./actions";
 
+const noop = () => () => {};
+
 interface NavItem {
   href: string;
   label: string;
@@ -60,21 +66,25 @@ export interface SidebarViewProps {
   slug: string;
   restaurant: { name: string; role: string; plan: string };
   restaurants: { slug: string; name: string; role: string }[];
-  user: { email: string };
+  user: { email: string; name: string | null };
   branches: { id: string; name: string }[];
   activeBranchId: string;
   usage: PlanUsage;
   can: { manageProgram: boolean; manageBilling: boolean; manageTeam: boolean; manageBranches: boolean; exportCustomers: boolean };
+  counts: { newOrders: number };
   initialCollapsed: boolean;
 }
 
-export function SidebarView({ slug, restaurant, restaurants, user, branches, activeBranchId, usage, can, initialCollapsed }: SidebarViewProps) {
+export function SidebarView({ slug, restaurant, restaurants, user, branches, activeBranchId, usage, can, counts, initialCollapsed }: SidebarViewProps) {
   const pathname = usePathname();
   const [switching, startSwitch] = useTransition();
   const activeBranch = branches.find((b) => b.id === activeBranchId) ?? branches[0];
   const base = `/app/${slug}`;
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const isMac = useSyncExternalStore(noop, () => /Mac|iPhone|iPad/.test(navigator.userAgent), () => false);
+  const displayName = user.name ?? user.email;
 
   // Remember the last opened restaurant for /app.
   useEffect(() => {
@@ -139,6 +149,14 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
       ],
     },
   ];
+  // Small counts next to nav items, like the admin console.
+  const trailing: Record<string, React.ReactNode> = {
+    [`${base}/orders`]: counts.newOrders > 0 ? <span className="text-xs font-semibold tabular-nums text-accent">{counts.newOrders}</span> : null,
+    [`${base}/customers`]: usage.members > 0 ? <span className="text-xs tabular-nums text-subtle">{usage.members.toLocaleString("en-US")}</span> : null,
+  };
+  const paletteEntries: PaletteEntry[] = groups.flatMap((g) =>
+    g.items.filter((it) => it.show).map((it) => ({ href: it.href, label: it.label, icon: it.icon, group: "Pages" })),
+  );
   const isActive = (href: string) => (href === base ? pathname === base : pathname.startsWith(href));
   const isLive = usage.plan === "pro";
 
@@ -241,6 +259,29 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
       </DropdownMenu>
     ) : null;
 
+  const searchButton = (compact: boolean) => (
+    <Tooltip content={`Search (${isMac ? "⌘" : "Ctrl"}+K)`} disabled={!compact}>
+      <button
+        type="button"
+        onClick={() => setPaletteOpen(true)}
+        aria-label="Search"
+        className={cn(
+          "mb-3 flex h-9 w-full items-center gap-2.5 rounded-md border border-line bg-canvas px-2.5 text-sm text-subtle transition-colors hover:border-line-strong hover:text-muted",
+          compact && "justify-center px-0",
+        )}
+      >
+        <Search className="size-4 shrink-0" />
+        {!compact && (
+          <>
+            <span className="flex-1 text-left">Search</span>
+            <kbd className="rounded border border-line bg-surface px-1.5 text-[11px] leading-5">{isMac ? "⌘" : "Ctrl"}</kbd>
+            <kbd className="rounded border border-line bg-surface px-1.5 text-[11px] leading-5">K</kbd>
+          </>
+        )}
+      </button>
+    </Tooltip>
+  );
+
   const link = ({ href, label, icon: Icon }: NavItem, compact: boolean, onNavigate?: () => void) => {
     const active = isActive(href);
     return (
@@ -258,7 +299,8 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
         >
           {active && <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-brand" />}
           <Icon className={cn("size-[18px] shrink-0", active ? "text-brand" : "text-subtle group-hover:text-muted")} />
-          {!compact && <span className="truncate">{label}</span>}
+          {!compact && <span className="flex-1 truncate">{label}</span>}
+          {!compact && trailing[href]}
         </Link>
       </Tooltip>
     );
@@ -320,25 +362,37 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
 
   const account = (compact: boolean) => (
     <DropdownMenu>
-      <Tooltip content={user.email} disabled={!compact}>
+      <Tooltip content={displayName} disabled={!compact}>
         <DropdownMenuTrigger
           className={cn(
             "flex w-full items-center gap-2.5 rounded-md p-2 text-left text-sm outline-none transition-colors hover:bg-surface-2 data-[state=open]:bg-surface-2",
             compact && "justify-center",
           )}
         >
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-brand text-[11px] font-semibold uppercase text-brand-ink">
-            {user.email.slice(0, 1)}
-          </span>
-          {!compact && <span className="min-w-0 flex-1 truncate text-muted">{user.email}</span>}
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-brand text-[11px] font-semibold uppercase text-brand-ink">{initials(displayName)}</span>
+          {!compact && (
+            <>
+              <span className="min-w-0 flex-1 truncate font-medium">{displayName}</span>
+              <MoreHorizontal className="size-4 text-subtle" />
+            </>
+          )}
         </DropdownMenuTrigger>
       </Tooltip>
-      <DropdownMenuContent align="start" side={compact ? "right" : "top"} className="w-60">
-        <DropdownMenuLabel className="truncate">{user.email}</DropdownMenuLabel>
+      <DropdownMenuContent align="start" side={compact ? "right" : "top"} className="w-64">
+        <div className="flex items-center gap-2.5 px-2.5 py-2">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand text-xs font-semibold uppercase text-brand-ink">{initials(displayName)}</span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium">{displayName}</p>
+            <p className="truncate text-xs capitalize text-muted">
+              {restaurant.role === "staff" ? "Cashier" : restaurant.role}
+              {user.name ? <span className="normal-case"> · {user.email}</span> : null}
+            </p>
+          </div>
+        </div>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
           <Link href={`${base}/settings`}>
-            <Settings /> Account & settings
+            <Settings /> Settings
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void signOut()}>
@@ -352,6 +406,13 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
 
   return (
     <TooltipProvider>
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        entries={paletteEntries}
+        placeholder="Search pages, or type a guest's name or number"
+        fallback={(q) => ({ href: `${base}/customers?q=${encodeURIComponent(q)}`, label: `Search customers for "${q}"`, icon: Users, group: "Customers" })}
+      />
       {/* Mobile header + drawer */}
       <div className="sticky top-0 z-40 lg:hidden print:hidden">
         <header className="flex h-14 items-center gap-3 border-b border-line bg-surface/90 px-3 backdrop-blur">
@@ -363,11 +424,15 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
         </header>
         {mobileOpen && (
           <div className="absolute inset-x-0 top-14 max-h-[calc(100dvh-3.5rem)] overflow-y-auto border-b border-line bg-surface p-3 shadow-pop animate-[fade-up_0.18s_var(--ease-out-soft)]">
+            {searchButton(false)}
             {branchSwitcher(false)}
             {nav(false, () => setMobileOpen(false))}
             <div className="mt-3 grid gap-2 border-t border-line pt-3">
               {planCard(false)}
-              {account(false)}
+              <div className="flex items-center gap-1">
+                <div className="min-w-0 flex-1">{account(false)}</div>
+                <ThemeToggle />
+              </div>
             </div>
           </div>
         )}
@@ -385,13 +450,15 @@ export function SidebarView({ slug, restaurant, restaurants, user, branches, act
           <div className={cn("min-w-0", collapsed ? "w-full" : "flex-1")}>{switcher(collapsed)}</div>
         </div>
 
-        <div className="flex-1 overflow-y-auto overflow-x-hidden p-3">
+        {/* Nav and the plan card scroll together on short screens, so the card never covers the nav. */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden p-3">
+          {searchButton(collapsed)}
           {branchSwitcher(collapsed)}
           {nav(collapsed)}
+          <div className="mt-auto shrink-0 pt-4">{planCard(collapsed)}</div>
         </div>
 
-        <div className="grid gap-2 border-t border-line p-3">
-          {planCard(collapsed)}
+        <div className="grid shrink-0 gap-2 border-t border-line p-3">
           {account(collapsed)}
           <Tooltip content={collapsed ? "Expand sidebar (Ctrl+B)" : "Collapse sidebar (Ctrl+B)"}>
             <button

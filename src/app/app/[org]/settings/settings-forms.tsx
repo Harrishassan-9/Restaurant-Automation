@@ -10,6 +10,7 @@ import { NumericInput } from "@/components/ui/numeric-input";
 import { Badge, Card } from "@/components/ui/misc";
 import { SaveButton, useDirtyForm } from "@/components/ui/save-button";
 import { Select } from "@/components/ui/select";
+import { ThemePicker } from "@/components/ui/theme-toggle";
 import { toast } from "@/components/ui/toaster";
 import type { ActionResult } from "@/lib/action-result";
 import { omit } from "@/lib/utils";
@@ -37,6 +38,10 @@ export function SettingsForms({ slug, role, profile, restaurant }: Props) {
         aside={<Badge className="capitalize">{role}</Badge>}
       >
         <RestaurantForm slug={slug} initial={restaurant} disabled={!isOwner} />
+      </Section>
+
+      <Section title="Appearance" description="Light, dark, or follow this device. The sun and moon button in the sidebar switches in one click.">
+        <ThemePicker />
       </Section>
 
       <Section title="Session" description="Sign out of Regulars on this device.">

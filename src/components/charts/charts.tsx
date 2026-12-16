@@ -36,6 +36,8 @@ interface ChartProps {
   className?: string;
   /** Accessible name, e.g. "Visits per day, last 30 days". */
   title: string;
+  /** Shown instead of a flat chart when every value is zero. */
+  empty?: string;
 }
 
 const PAD = { top: 12, right: 8, bottom: 26, left: 44 };
@@ -95,29 +97,44 @@ function Legend({ series }: { series: Series[] }) {
   );
 }
 
-function DataTable({ title, data, series, format }: { title: string; data: Datum[]; series: Series[]; format: (n: number) => string }) {
+const isEmpty = (data: Datum[], series: Series[]) => data.every((d) => series.every((s) => !d.values[s.key]));
+
+/** Replaces an all-zero chart, whose axis would read "0, 0, 0" and say nothing. */
+function EmptyChart({ height, message }: { height: number; message: string }) {
   return (
-    <table className="sr-only">
-      <caption>{title}</caption>
-      <thead>
-        <tr>
-          <th>Period</th>
-          {series.map((s) => (
-            <th key={s.key}>{s.label}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {data.map((d) => (
-          <tr key={d.label}>
-            <td>{d.label}</td>
+    <div className="flex items-center justify-center rounded-md border border-dashed border-line px-6 text-center text-sm text-muted" style={{ height }}>
+      {message}
+    </div>
+  );
+}
+
+function DataTable({ title, data, series, format }: { title: string; data: Datum[]; series: Series[]; format: (n: number) => string }) {
+  // The wrapper is what hides it: a <table> ignores the 1px height of sr-only,
+  // stretches to its full row height and makes the page scroll past its layout.
+  return (
+    <div className="sr-only">
+      <table>
+        <caption>{title}</caption>
+        <thead>
+          <tr>
+            <th>Period</th>
             {series.map((s) => (
-              <td key={s.key}>{format(d.values[s.key] ?? 0)}</td>
+              <th key={s.key}>{s.label}</th>
             ))}
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {data.map((d) => (
+            <tr key={d.label}>
+              <td>{d.label}</td>
+              {series.map((s) => (
+                <td key={s.key}>{format(d.values[s.key] ?? 0)}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -140,7 +157,7 @@ function YAxis({ ticks, scaleY, width, format }: { ticks: number[]; scaleY: (v: 
  * Bars over time; with two series the bars stack (e.g. new vs returning).
  * Stacked segments are separated by a 2px surface gap.
  */
-export function BarChart({ data, series, height = 220, format = (n) => compact.format(n), className, title }: ChartProps) {
+export function BarChart({ data, series, height = 220, format = (n) => compact.format(n), className, title, empty = "Nothing to show for this period yet." }: ChartProps) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const id = useId();
@@ -153,6 +170,8 @@ export function BarChart({ data, series, height = 220, format = (n) => compact.f
   const barW = Math.max(2, Math.min(28, band - Math.max(2, band * 0.28)));
   const scaleY = (v: number) => PAD.top + innerH - (v / max) * innerH;
   const every = labelEvery(data.length, innerW);
+
+  if (isEmpty(data, series)) return <EmptyChart height={height} message={empty} />;
 
   return (
     <figure className={cn("relative", className)} aria-labelledby={`${id}-t`}>
@@ -226,7 +245,7 @@ export function BarChart({ data, series, height = 220, format = (n) => compact.f
 }
 
 /** A single trend line with a soft area fill and a crosshair tooltip. */
-export function TrendChart({ data, series, height = 220, format = (n) => compact.format(n), className, title }: ChartProps) {
+export function TrendChart({ data, series, height = 220, format = (n) => compact.format(n), className, title, empty = "Nothing to show for this period yet." }: ChartProps) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const id = useId();
@@ -243,6 +262,8 @@ export function TrendChart({ data, series, height = 220, format = (n) => compact
 
   const line = values.map((v, i) => `${i ? "L" : "M"}${x(i)},${scaleY(v)}`).join(" ");
   const area = `${line} L${x(values.length - 1)},${scaleY(0)} L${x(0)},${scaleY(0)} Z`;
+
+  if (isEmpty(data, series)) return <EmptyChart height={height} message={empty} />;
 
   return (
     <figure className={cn("relative", className)} aria-labelledby={`${id}-t`}>

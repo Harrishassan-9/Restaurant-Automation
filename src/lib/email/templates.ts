@@ -243,3 +243,23 @@ export function adminAccessEmail(params: { to: string; inviterName: string | nul
 
   return { to: params.to, subject: `${who} gave you admin access to ${site.name}`, html, text };
 }
+
+export function invoiceReminderEmail(params: { to: string; restaurantName: string; number: string; amount: string; url: string | null; appUrl: string }): Email {
+  const heading = `Your ${site.name} invoice ${params.number} is unpaid`;
+  const link = params.url ?? new URL("/app", params.appUrl).toString();
+  const body = [
+    paragraph(`The ${escape(params.amount)} payment for <strong style="color:${C.ink};">${escape(params.restaurantName)}</strong> hasn't gone through yet.`),
+    paragraph("Until it does, your loyalty card stays live but we may pause Pro features. Paying takes a minute."),
+    button(link, params.url ? "Pay invoice" : `Open ${site.name}`),
+    rawLink(link),
+  ].join("\n");
+  const html = layout({
+    appUrl: params.appUrl,
+    preheader: `Invoice ${params.number} for ${params.amount} is waiting.`,
+    heading,
+    body,
+    footerNote: `Sent to ${escape(params.to)} as the owner of ${escape(params.restaurantName)}. Already paid? You can ignore this email.`,
+  });
+  const text = [heading, "", `${params.amount} for ${params.restaurantName} is unpaid.`, "", `Pay: ${link}`].join("\n");
+  return { to: params.to, subject: `Reminder: invoice ${params.number} (${params.amount}) is unpaid`, html, text };
+}

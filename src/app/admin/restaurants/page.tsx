@@ -3,11 +3,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, PageHeader } from "@/components/ui/misc";
+import { Card } from "@/components/ui/misc";
 import { listRestaurants, type PlanFilter } from "@/lib/admin/queries";
 import { requirePlatformAdmin } from "@/lib/auth/admin";
 import { cn } from "@/lib/utils";
 import { RestaurantTable } from "../restaurant-table";
+import { Suspense } from "react";
+import { PageSkeleton } from "../page-skeleton";
 
 export const metadata: Metadata = { title: "Restaurants" };
 
@@ -18,7 +20,16 @@ const FILTERS: { value: PlanFilter; label: string }[] = [
   { value: "unpaid", label: "Not paid" },
 ];
 
-export default async function AdminRestaurants({ searchParams }: PageProps<"/admin/restaurants">) {
+/** Static shell: navigation shows the skeleton instantly while the data loads. */
+export default function AdminRestaurants(props: PageProps<"/admin/restaurants">) {
+  return (
+    <Suspense fallback={<PageSkeleton />}>
+      <AdminRestaurantsContent {...props} />
+    </Suspense>
+  );
+}
+
+async function AdminRestaurantsContent({ searchParams }: PageProps<"/admin/restaurants">) {
   await requirePlatformAdmin();
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 80) : "";
@@ -35,52 +46,54 @@ export default async function AdminRestaurants({ searchParams }: PageProps<"/adm
   const exportQs = qs({ page: "1" });
 
   return (
-    <div className="grid gap-6 animate-fade-up">
-      <PageHeader
-        title="Restaurants"
-        description={`${total} ${filter === "all" ? "registered" : filter === "live" ? "live" : "not paid"}. Click a row for contact details, performance and controls.`}
-        actions={
-          <>
-            <Button asChild variant="secondary" size="sm">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 animate-fade-up">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Restaurants</h1>
+        <p className="mt-1 text-sm text-muted">Every restaurant on Regulars. Open one for contact details, performance and controls.</p>
+      </div>
+      <Card className="overflow-hidden">
+        <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
+          <form className="w-full max-w-xs" action="/admin/restaurants">
+            {filter !== "all" && <input type="hidden" name="filter" value={filter} />}
+            <Input
+              name="q"
+              defaultValue={q}
+              placeholder="Search name, slug or city, then Enter"
+              maxLength={80}
+              leading={<Search className="size-4" />}
+              aria-label="Search restaurants"
+              className="h-9"
+            />
+          </form>
+          <nav aria-label="Filter by plan" className="flex gap-1">
+            {FILTERS.map((f) => (
+              <Link
+                key={f.value}
+                href={`/admin/restaurants?${qs({ filter: f.value, page: "1" })}`}
+                aria-current={f.value === filter ? "page" : undefined}
+                className={cn(
+                  "rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors",
+                  f.value === filter ? "bg-surface-2 text-ink" : "text-muted hover:text-ink",
+                )}
+              >
+                {f.label}
+              </Link>
+            ))}
+          </nav>
+          <span className="text-[13px] text-muted">{total} {total === 1 ? "restaurant" : "restaurants"}</span>
+          <div className="ml-auto flex gap-1">
+            <Button asChild variant="ghost" size="sm">
               <a href={`/admin/restaurants/export?format=csv${exportQs ? `&${exportQs}` : ""}`} download>
                 <Download className="size-3.5" /> CSV
               </a>
             </Button>
-            <Button asChild size="sm">
+            <Button asChild variant="ghost" size="sm">
               <a href={`/admin/restaurants/export?format=pdf${exportQs ? `&${exportQs}` : ""}`} download>
-                <FileText className="size-3.5" /> PDF
+                <FileText className="size-3.5" /> PDF report
               </a>
             </Button>
-          </>
-        }
-      />
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-        <form className="flex gap-2 lg:w-96" action="/admin/restaurants">
-          {filter !== "all" && <input type="hidden" name="filter" value={filter} />}
-          <div className="flex-1">
-            <Input name="q" defaultValue={q} placeholder="Search name, slug or city" leading={<Search className="size-4" />} aria-label="Search restaurants" />
           </div>
-          <Button type="submit" variant="secondary">
-            Search
-          </Button>
-        </form>
-        <nav aria-label="Filter by plan" className="flex gap-1 rounded-lg border border-line bg-surface p-1">
-          {FILTERS.map((f) => (
-            <Link
-              key={f.value}
-              href={`/admin/restaurants?${qs({ filter: f.value, page: "1" })}`}
-              aria-current={f.value === filter ? "page" : undefined}
-              className={cn(
-                "rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors",
-                f.value === filter ? "bg-brand-soft text-brand" : "text-muted hover:bg-surface-2 hover:text-ink",
-              )}
-            >
-              {f.label}
-            </Link>
-          ))}
-        </nav>
-      </div>
-      <Card className="overflow-hidden">
+        </div>
         <RestaurantTable rows={rows} />
         {pages > 1 && (
           <div className="flex items-center justify-between border-t border-line px-5 py-3 text-sm text-muted">

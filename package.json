@@ -14,7 +14,8 @@
         "db:test": "node --env-file=.env scripts/db.mjs test",
         "stripe:setup": "node --env-file=.env scripts/stripe-setup.mjs",
         "admin:grant": "node --env-file=.env scripts/grant-admin.mjs",
-        "db:seed-demo": "node --env-file=.env scripts/seed-demo.mjs"
+        "db:seed-demo": "node --env-file=.env scripts/seed-demo.mjs",
+    "db:seed-islamabad": "node --env-file=.env scripts/seed-islamabad.mjs"
     },
     "dependencies": {
         "@react-pdf/renderer": "^4.9.2",

@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { getMyRestaurants, requireRestaurant } from "@/lib/auth/session";
 import { getPlanUsage } from "@/lib/billing/usage";
+import { createClient } from "@/lib/supabase/server";
 import { SIDEBAR_COOKIE } from "@/lib/ui-prefs";
 import { SidebarView } from "./sidebar-view";
 
@@ -8,18 +9,27 @@ import { SidebarView } from "./sidebar-view";
 export async function AppSidebar({ params }: { params: Promise<{ org: string }> }) {
   const { org } = await params;
   const ctx = await requireRestaurant(org);
-  const [restaurants, usage, cookieStore] = await Promise.all([getMyRestaurants(), getPlanUsage(ctx.restaurant.organization_id), cookies()]);
+  const supabase = await createClient();
+  const [restaurants, usage, cookieStore, profile, orders] = await Promise.all([
+    getMyRestaurants(),
+    getPlanUsage(ctx.restaurant.organization_id),
+    cookies(),
+    supabase.from("profiles").select("full_name").eq("id", ctx.user.id).maybeSingle(),
+    // New orders waiting for someone to accept them: shown as a count on Orders.
+    supabase.from("orders").select("id", { count: "exact", head: true }).eq("organization_id", ctx.restaurant.organization_id).eq("status", "placed"),
+  ]);
 
   return (
     <SidebarView
       slug={org}
       restaurant={{ name: ctx.restaurant.name, role: ctx.restaurant.role, plan: ctx.restaurant.plan ?? "starter" }}
       restaurants={restaurants.map((r) => ({ slug: r.slug, name: r.name, role: r.role }))}
-      user={{ email: ctx.user.email }}
+      user={{ email: ctx.user.email, name: profile.data?.full_name ?? null }}
       branches={ctx.branches.map((b) => ({ id: b.id, name: b.name }))}
       activeBranchId={ctx.branch.id}
       usage={usage}
       can={ctx.can}
+      counts={{ newOrders: orders.count ?? 0 }}
       initialCollapsed={cookieStore.get(SIDEBAR_COOKIE)?.value === "1"}
     />
   );
