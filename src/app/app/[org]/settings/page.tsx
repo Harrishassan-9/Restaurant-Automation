@@ -3,8 +3,10 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/ui/misc";
 import { Skeleton } from "@/components/ui/spinner";
 import { requireRestaurant } from "@/lib/auth/session";
+import { getOnboarding } from "@/lib/dashboard/onboarding";
 import { formatPkMobile } from "@/lib/phone";
 import { createClient } from "@/lib/supabase/server";
+import { OnboardingChecklist } from "../onboarding-checklist";
 import { RewardsForm, TaxForm } from "./operations-forms";
 import { SettingsForms } from "./settings-forms";
 
@@ -25,24 +27,26 @@ async function Settings({ params }: { params: Promise<{ org: string }> }) {
   const { org } = await params;
   const ctx = await requireRestaurant(org);
   const supabase = await createClient();
-  const [{ data: profile }, { data: restaurant }, { data: rewards }] = await Promise.all([
+  const [{ data: profile }, { data: restaurant }, { data: rewards }, onboarding] = await Promise.all([
     supabase.from("profiles").select("full_name, phone, email").eq("id", ctx.user.id).single(),
     supabase
       .from("organizations")
-      .select("name, city, phone, slug, created_at, ordering_enabled, tax_authority, ntn, strn, tax_rate_cash_bps, tax_rate_card_bps, service_charge_bps, invoice_prefix")
+      .select("name, city, phone, slug, logo_path, created_at, ordering_enabled, tax_authority, ntn, strn, tax_rate_cash_bps, tax_rate_card_bps, service_charge_bps, invoice_prefix")
       .eq("id", ctx.restaurant.organization_id)
       .single(),
     supabase.from("reward_settings").select("*").eq("organization_id", ctx.restaurant.organization_id).maybeSingle(),
+    ctx.restaurant.role === "owner" ? getOnboarding(ctx.restaurant.organization_id, ctx.branch.id) : Promise.resolve(null),
   ]);
   const pct = (bps: number | undefined) => (bps ? String(bps / 100) : "");
 
   return (
     <div className="grid gap-6">
+      {onboarding && <OnboardingChecklist slug={org} restaurantName={ctx.restaurant.name} steps={onboarding} />}
     <SettingsForms
       slug={org}
       role={ctx.restaurant.role}
       profile={{ fullName: profile?.full_name ?? "", phone: profile?.phone ? formatPkMobile(profile.phone) : "", email: profile?.email ?? ctx.user.email }}
-      restaurant={{ name: restaurant?.name ?? "", city: restaurant?.city ?? "Islamabad", phone: restaurant?.phone ? formatPkMobile(restaurant.phone) : "", slug: restaurant?.slug ?? org }}
+      restaurant={{ name: restaurant?.name ?? "", city: restaurant?.city ?? "Islamabad", phone: restaurant?.phone ? formatPkMobile(restaurant.phone) : "", slug: restaurant?.slug ?? org, logoPath: restaurant?.logo_path ?? null }}
     />
       {ctx.restaurant.role === "owner" && restaurant && (
         <>

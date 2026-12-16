@@ -1,7 +1,6 @@
 "use client";
 
-import { ChevronDown, LayoutDashboard, LogOut } from "lucide-react";
-import Link from "next/link";
+import { ChevronDown, LogOut } from "lucide-react";
 import { signOut } from "@/app/(auth)/actions";
 import {
   DropdownMenu,
@@ -12,7 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-export function AccountMenu({ slug, email, restaurantName }: { slug: string; email: string; restaurantName: string }) {
+export function AccountMenu({ email, restaurantName }: { email: string; restaurantName: string }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className="flex h-9 items-center gap-2 rounded-md px-2 text-sm outline-none transition-colors hover:bg-surface-2 data-[state=open]:bg-surface-2">
@@ -23,11 +22,6 @@ export function AccountMenu({ slug, email, restaurantName }: { slug: string; ema
       <DropdownMenuContent align="end" className="w-60">
         <DropdownMenuLabel className="truncate">{email}</DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-          <Link href={`/app/${slug}`}>
-            <LayoutDashboard /> Go to dashboard
-          </Link>
-        </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void signOut()}>
           <LogOut /> Sign out
         </DropdownMenuItem>

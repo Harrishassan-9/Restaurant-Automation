@@ -1,7 +1,7 @@
 "use client";
 
-import { LogOut } from "lucide-react";
-import { useState, useTransition, type ReactNode } from "react";
+import { ImagePlus, LogOut, Trash2 } from "lucide-react";
+import { useRef, useState, useTransition, type ReactNode } from "react";
 import { signOut } from "@/app/(auth)/actions";
 import { Button } from "@/components/ui/button";
 import { Field, fieldAria } from "@/components/ui/field";
@@ -13,15 +13,17 @@ import { Select } from "@/components/ui/select";
 import { ThemePicker } from "@/components/ui/theme-toggle";
 import { toast } from "@/components/ui/toaster";
 import type { ActionResult } from "@/lib/action-result";
-import { omit } from "@/lib/utils";
+import { menuImageUrl, resizeForUpload } from "@/lib/menu-image";
+import { cn, initials, omit } from "@/lib/utils";
 import { CITIES } from "@/lib/validation/auth";
-import { updateProfile, updateRestaurant } from "./actions";
+import { MENU_IMAGE_MAX_BYTES, MENU_IMAGE_TYPES } from "@/lib/validation/menu";
+import { updateLogo, updateProfile, updateRestaurant } from "./actions";
 
 interface Props {
   slug: string;
   role: string;
   profile: { fullName: string; phone: string; email: string };
-  restaurant: { name: string; city: string; phone: string; slug: string };
+  restaurant: { name: string; city: string; phone: string; slug: string; logoPath: string | null };
 }
 
 export function SettingsForms({ slug, role, profile, restaurant }: Props) {
@@ -37,7 +39,10 @@ export function SettingsForms({ slug, role, profile, restaurant }: Props) {
         description={isOwner ? "Shown to guests on their loyalty card." : "Only the owner can change these details."}
         aside={<Badge className="capitalize">{role}</Badge>}
       >
-        <RestaurantForm slug={slug} initial={restaurant} disabled={!isOwner} />
+        <div className="grid gap-6">
+          <LogoField slug={slug} name={restaurant.name} initialPath={restaurant.logoPath} disabled={!isOwner} />
+          <RestaurantForm slug={slug} initial={restaurant} disabled={!isOwner} />
+        </div>
       </Section>
 
       <Section title="Appearance" description="Light, dark, or follow this device. The sun and moon button in the sidebar switches in one click.">
@@ -181,6 +186,77 @@ function FormFooter({ dirty, justSaved, pending, onReset }: { dirty: boolean; ju
           Discard changes
         </button>
       )}
+    </div>
+  );
+}
+
+export function LogoField({ slug, name, initialPath, disabled }: { slug: string; name: string; initialPath: string | null; disabled: boolean }) {
+  const [path, setPath] = useState(initialPath);
+  const [pending, startTransition] = useTransition();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const url = menuImageUrl(path);
+
+  const send = (form: FormData, success: string) =>
+    startTransition(async () => {
+      const res = await updateLogo(slug, form);
+      if (!res.ok) return void toast.error(res.error);
+      setPath(res.data.path);
+      toast.success(success);
+    });
+
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    if (!MENU_IMAGE_TYPES.includes(file.type as (typeof MENU_IMAGE_TYPES)[number])) return void toast.error("Use a JPG, PNG or WebP image");
+    const resized = await resizeForUpload(file, 512);
+    if (resized.size > MENU_IMAGE_MAX_BYTES) return void toast.error("That image is too large. Try one under 3 MB.");
+    const form = new FormData();
+    form.set("logo", resized);
+    send(form, "Logo saved");
+  };
+
+  return (
+    <div className="flex items-center gap-4">
+      <div className={cn("flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl", url ? "border border-line bg-surface" : "bg-brand text-lg font-semibold text-brand-ink")}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- storage URL, same as menu photos */}
+        {url ? <img src={url} alt={`${name} logo`} className="size-full object-cover" /> : initials(name)}
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] font-medium">Logo</p>
+        <p className="text-[13px] text-muted">Guests see it when they scan your QR. Square works best, JPG, PNG or WebP.</p>
+        {!disabled && (
+          <div className="mt-2 flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant="secondary" loading={pending} onClick={() => fileRef.current?.click()}>
+              <ImagePlus className="size-3.5" /> {url ? "Replace logo" : "Upload logo"}
+            </Button>
+            {url && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={pending}
+                onClick={() => {
+                  const form = new FormData();
+                  form.set("remove", "1");
+                  send(form, "Logo removed");
+                }}
+              >
+                <Trash2 className="size-3.5" /> Remove
+              </Button>
+            )}
+            <input
+              ref={fileRef}
+              type="file"
+              accept={MENU_IMAGE_TYPES.join(",")}
+              className="sr-only"
+              tabIndex={-1}
+              onChange={(e) => {
+                void pick(e.target.files?.[0]);
+                e.target.value = "";
+              }}
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { fail, fieldErrorsFrom, ok, type ActionResult } from "@/lib/action-resul
 import { requireRestaurant } from "@/lib/auth/session";
 import { createLogger } from "@/lib/logger";
 import { getRequestId } from "@/lib/request";
+import { sniffImage } from "@/lib/image-sniff";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { MENU_IMAGE_MAX_BYTES, MENU_IMAGE_TYPES, categorySchema, itemSchema, type CategoryInput } from "@/lib/validation/menu";
@@ -107,16 +108,6 @@ export async function setCategoryActive(slug: string, id: string, isActive: bool
 // -----------------------------------------------------------------------------
 // Items
 // -----------------------------------------------------------------------------
-
-/** Real file type from its first bytes; the browser-declared type is not trusted. */
-async function sniffImage(file: File): Promise<"image/jpeg" | "image/png" | "image/webp" | null> {
-  const b = new Uint8Array(await file.slice(0, 12).arrayBuffer());
-  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
-  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
-  const ascii = String.fromCharCode(...b);
-  if (ascii.startsWith("RIFF") && ascii.slice(8, 12) === "WEBP") return "image/webp";
-  return null;
-}
 
 async function uploadImage(orgId: string, file: File, log: typeof baseLog) {
   if (file.size > MENU_IMAGE_MAX_BYTES) throw new UserError("Photos must be under 3 MB.");

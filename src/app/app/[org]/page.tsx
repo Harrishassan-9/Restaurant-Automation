@@ -1,21 +1,21 @@
-import { Gift, Stamp, UserPlus, Users } from "lucide-react";
+import { ClipboardList, Gift, Hourglass, Repeat, Stamp, UserPlus, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ActivityFeed, PipelineCard, TaskList, type DashboardTask } from "@/components/dashboard/dashboard";
+import { ActivityFeed, TaskList, type DashboardTask } from "@/components/dashboard/dashboard";
+import { StampCard } from "@/components/loyalty/stamp-card";
 import { Greeting } from "@/components/dashboard/dashboard-client";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/misc";
 import { Skeleton } from "@/components/ui/spinner";
 import { requireRestaurant } from "@/lib/auth/session";
 import { getPlanUsage } from "@/lib/billing/usage";
-import { getOnboarding } from "@/lib/dashboard/onboarding";
 import { getAlmostThere, getAttention, getOverview } from "@/lib/dashboard/queries";
 import { formatMoney, pluralize } from "@/lib/format";
 import { getCurrentProgram } from "@/lib/loyalty/queries";
 import { formatPkMobile } from "@/lib/phone";
 import { createClient } from "@/lib/supabase/server";
-import { OnboardingChecklist } from "./onboarding-checklist";
+import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Overview" };
 
@@ -35,11 +35,10 @@ async function Overview({ params }: { params: Promise<{ org: string }> }) {
   const ctx = await requireRestaurant(org);
   const orgId = ctx.restaurant.organization_id;
   const supabase = await createClient();
-  const [program, stats, usage, onboarding, almost, attention, profile] = await Promise.all([
+  const [program, stats, usage, almost, attention, profile] = await Promise.all([
     getCurrentProgram(orgId),
     getOverview(orgId),
     getPlanUsage(orgId),
-    ctx.restaurant.role === "owner" ? getOnboarding(orgId, ctx.branch.id) : Promise.resolve(null),
     getAlmostThere(orgId),
     getAttention(orgId),
     supabase.from("profiles").select("full_name").eq("id", ctx.user.id).maybeSingle(),
@@ -110,106 +109,149 @@ async function Overview({ params }: { params: Promise<{ org: string }> }) {
 
   const summary = `${tasks.length === 0 ? "Nothing needs you right now" : `${tasks.length} ${tasks.length === 1 ? "thing needs" : "things need"} you`}, and ${pluralize(visitsToday, "visit")} stamped today.`;
 
+  // Today first: what the counter cares about, then the longer view.
+  const tiles = [
+    { label: "Visits today", value: visitsToday, sub: `${stats.stamped7d.toLocaleString("en-US")} stamped this week`, icon: Stamp, tone: "accent" },
+    { label: "Guests on your card", value: stats.members, sub: `+${stats.newMembers7d} joined this week`, icon: Users, tone: "brand" },
+    { label: "Came back", value: stats.returningMembers, sub: "two or more visits", icon: Repeat, tone: "brand" },
+    { label: "Slipping away", value: stats.atRisk, sub: "no visit in 30+ days", icon: Hourglass, tone: "warning" },
+  ] as const;
+
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5 animate-fade-up">
+      {/* Greeting + the counter's shortcuts */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <Greeting name={profile.data?.full_name ?? null} />
           <p className="mt-1 text-[15px] text-muted">{summary}</p>
         </div>
+        <div className="flex flex-wrap gap-2">
+          <Button asChild variant="secondary">
+            <Link href={`${base}/orders`}>
+              <ClipboardList className="size-4" /> Orders
+              {attention.newOrders > 0 && <span className="rounded-full bg-accent px-1.5 text-xs font-semibold tabular-nums text-white">{attention.newOrders}</span>}
+            </Link>
+          </Button>
+          <Button asChild>
+            <Link href={`${base}/stamp`}>
+              <Stamp className="size-4" /> Stamp a visit
+            </Link>
+          </Button>
+        </div>
       </div>
 
-      {onboarding && <OnboardingChecklist slug={org} restaurantName={ctx.restaurant.name} steps={onboarding} />}
-
-      {!program && !onboarding && (
+      {!program && (
         <Card className="flex items-center gap-4 p-5">
           <Gift className="size-5 text-brand" />
-          <p className="text-sm text-muted">The owner hasn&apos;t set up the loyalty card yet. Stamping starts once it&apos;s ready.</p>
+          <p className="text-sm text-muted">
+            {ctx.can.manageProgram ? "Your loyalty card isn't set up yet. Stamping starts once it's ready." : "The owner hasn't set up the loyalty card yet. Stamping starts once it's ready."}
+          </p>
+          {ctx.can.manageProgram && (
+            <Button asChild size="sm" className="ml-auto">
+              <Link href={`${base}/setup`}>Design your card</Link>
+            </Button>
+          )}
         </Card>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <PipelineCard
-          icon={Users}
-          color="var(--brand)"
-          label="Guests"
-          info="Diners who joined your loyalty card by scanning your QR."
-          link={{ href: `${base}/customers`, label: "Customers" }}
-          value={stats.members.toLocaleString("en-US")}
-          sub={`on your card, +${stats.newMembers7d} this week`}
-          spark={daily.map((d) => d.new_members)}
-          sparkEmpty="No sign-ups yet"
-          rows={[
-            { label: "Members", value: stats.members, hint: "Everyone on your loyalty card." },
-            { label: "Joined this week", value: stats.newMembers7d, hint: "New members in the last 7 days." },
-            { label: "Came back", value: stats.returningMembers, hint: "Members with two or more stamped visits." },
-            { label: "Lapsed", value: stats.atRisk, hint: "No visit in the last 30 days. Worth a WhatsApp nudge." },
-          ]}
-        />
-        <PipelineCard
-          icon={Stamp}
-          color="var(--accent)"
-          label="Visits"
-          info="Bills your team stamped on guests' cards."
-          link={ctx.can.exportCustomers ? { href: `${base}/analytics`, label: "Analytics" } : undefined}
-          value={visits30.toLocaleString("en-US")}
-          sub="visits in the last 30 days"
-          spark={daily.map((d) => d.visits)}
-          sparkEmpty="No visits yet"
-          rows={[
-            { label: "Today", value: visitsToday, hint: "Bills stamped since midnight." },
-            { label: "This week", value: stats.visits7d, hint: "All visits in the last 7 days, stamped or not." },
-            { label: "Stamped this week", value: stats.stamped7d, hint: "Visits that earned a stamp: over the minimum spend, one a day." },
-          ]}
-        />
-        <PipelineCard
-          icon={Gift}
-          color="var(--success)"
-          label="Rewards"
-          info={program ? `${program.reward_title} after ${program.visits_required} stamped visits.` : "Set up your loyalty card to start giving rewards."}
-          link={ctx.can.manageProgram ? { href: `${base}/setup`, label: "Loyalty card" } : undefined}
-          value={stats.rewardsUnlocked30d.toLocaleString("en-US")}
-          sub={`unlocked in 30 days, ${stats.rewardsRedeemed30d} redeemed`}
-          spark={daily.map((d) => d.rewards_unlocked)}
-          sparkEmpty="No rewards yet"
-          rows={[
-            { label: "Unlocked, 30d", value: stats.rewardsUnlocked30d, hint: "Guests who completed their card." },
-            { label: "Redeemed, 30d", value: stats.rewardsRedeemed30d, hint: "Rewards claimed at the counter." },
-            { label: "One visit away", value: almost.total, hint: "Guests one stamp from a reward." },
-          ]}
-        />
-      </div>
-
-      <div className="grid gap-4 xl:grid-cols-5">
-        <Card className="flex flex-col xl:col-span-3">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
-            <p className="font-semibold">Recent visits</p>
-            <Link href={`${base}/customers`} className="text-[13px] text-muted transition-colors hover:text-ink">
-              All customers
-            </Link>
+      {/* Today strip */}
+      <Card className="grid grid-cols-2 gap-px overflow-hidden bg-line lg:grid-cols-4">
+        {tiles.map(({ label, value, sub, icon: Icon, tone }) => (
+          <div key={label} className="flex items-start gap-3 bg-surface p-4 sm:p-5">
+            <span
+              className={cn(
+                "flex size-9 shrink-0 items-center justify-center rounded-lg",
+                tone === "accent" && "bg-accent/15 text-accent",
+                tone === "brand" && "bg-brand-soft text-brand",
+                tone === "warning" && "bg-warning-soft text-warning",
+              )}
+            >
+              <Icon className="size-[18px]" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[13px] text-muted">{label}</p>
+              <p className="mt-0.5 text-2xl font-semibold tabular-nums tracking-tight">{value.toLocaleString("en-US")}</p>
+              <p className="mt-0.5 truncate text-xs text-subtle">{sub}</p>
+            </div>
           </div>
-          {stats.recentVisits.length === 0 ? (
-            <EmptyVisits base={base} />
-          ) : (
-            <ActivityFeed
-              empty="No visits yet."
-              items={stats.recentVisits.map((v) => ({
-                id: v.id,
-                at: v.created_at,
-                who: guestName(v.customer),
-                amount: formatMoney(v.bill_amount_minor),
-                reward: !!v.reward_id,
-                note: v.result === "below_minimum_spend" ? "Below minimum" : v.result === "daily_limit_reached" ? "Already today" : undefined,
-              }))}
-            />
-          )}
+        ))}
+      </Card>
+
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
+        {/* Left: who came in */}
+        <div className="grid content-start gap-4">
+          <Card className="flex flex-col">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
+              <div>
+                <p className="font-semibold">Recent visits</p>
+                <p className="text-[13px] text-muted">{pluralize(visits30, "visit")} in the last 30 days</p>
+              </div>
+              <Link href={`${base}/customers`} className="text-[13px] text-muted transition-colors hover:text-ink">
+                All customers
+              </Link>
+            </div>
+            {stats.recentVisits.length === 0 ? (
+              <EmptyVisits base={base} />
+            ) : (
+              <ActivityFeed
+                empty="No visits yet."
+                items={stats.recentVisits.map((v) => ({
+                  id: v.id,
+                  at: v.created_at,
+                  who: guestName(v.customer),
+                  amount: formatMoney(v.bill_amount_minor),
+                  reward: !!v.reward_id,
+                  note: v.result === "below_minimum_spend" ? "Below minimum" : v.result === "daily_limit_reached" ? "Already today" : undefined,
+                }))}
+              />
+            )}
+          </Card>
+          <TaskList
+            tasks={tasks}
+            info="New orders, unhappy guests from the last week, guests one visit from a reward and guests who stopped coming."
+            allClear="No orders waiting, no unhappy guests and nobody slipping away."
+          />
+        </div>
+
+        {/* Right: your card and what it's earning */}
+        <Card className="h-fit overflow-hidden">
+          <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
+            <p className="font-semibold">Your loyalty card</p>
+            {ctx.can.manageProgram && (
+              <Link href={`${base}/setup`} className="text-[13px] text-muted transition-colors hover:text-ink">
+                Edit
+              </Link>
+            )}
+          </div>
+          <div className="bg-surface-2/60 px-5 py-6">
+            {program ? (
+              <StampCard
+                restaurantName={ctx.restaurant.name}
+                brandColor="#0B8A5E"
+                rewardTitle={program.reward_title}
+                visitsRequired={program.visits_required}
+                stamps={Math.min(2, program.visits_required - 1)}
+                minSpendLabel={program.min_spend_minor > 0 ? `Stamps on bills of ${formatMoney(program.min_spend_minor)} or more` : "Every visit earns a stamp"}
+              />
+            ) : (
+              <p className="py-8 text-center text-sm text-muted">Your card shows here once it&apos;s designed.</p>
+            )}
+          </div>
+          <dl className="divide-y divide-line">
+            {[
+              { label: "Rewards unlocked", value: stats.rewardsUnlocked30d, hint: "last 30 days" },
+              { label: "Rewards redeemed", value: stats.rewardsRedeemed30d, hint: "last 30 days" },
+              { label: "One visit away", value: almost.total, hint: "ready for a nudge" },
+            ].map((r) => (
+              <div key={r.label} className="flex items-baseline justify-between gap-3 px-5 py-3">
+                <dt className="text-sm">
+                  {r.label} <span className="text-xs text-subtle">{r.hint}</span>
+                </dt>
+                <dd className="font-semibold tabular-nums">{r.value.toLocaleString("en-US")}</dd>
+              </div>
+            ))}
+          </dl>
         </Card>
-        <TaskList
-          tasks={tasks}
-          className="xl:col-span-2"
-          info="New orders, unhappy guests from the last week, guests one visit from a reward and guests who stopped coming."
-          allClear="No orders waiting, no unhappy guests and nobody slipping away."
-        />
       </div>
     </div>
   );
@@ -234,12 +276,11 @@ function OverviewSkeleton() {
   return (
     <div className="grid gap-6">
       <Skeleton className="h-9 w-72" />
-      <div className="grid gap-4 lg:grid-cols-3">
-        {Array.from({ length: 3 }, (_, i) => (
-          <Skeleton key={i} className="h-56 rounded-xl" />
-        ))}
+      <Skeleton className="h-24 rounded-xl" />
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <Skeleton className="h-80 rounded-xl" />
+        <Skeleton className="h-80 rounded-xl" />
       </div>
-      <Skeleton className="h-72 rounded-xl" />
     </div>
   );
 }

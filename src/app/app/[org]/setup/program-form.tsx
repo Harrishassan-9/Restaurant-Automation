@@ -21,7 +21,8 @@ import { saveProgram } from "./actions";
 type Values = Required<Omit<ProgramInput, "minSpendRupees">> & { minSpendRupees: string };
 
 const DEFAULTS: Values = {
-  rewardTitle: "Free brownie",
+  // Empty so owners write their own reward; the suggestions are only shortcuts.
+  rewardTitle: "",
   rewardDescription: "",
   visitsRequired: 5,
   windowDays: 60,
@@ -36,8 +37,11 @@ export interface ProgramFormProps {
   guestUrl: string;
   qrSvg: string;
   initial: ProgramInput | null;
-  /** Guided setup: render without the page title / step header and hand control back after saving. */
-  embedded?: { onSaved: () => void; submitLabel: string };
+  /**
+   * Guided setup: render without the page title, card or submit button. The
+   * wizard's own "Next step" button submits the form through `formId`.
+   */
+  embedded?: { formId: string; onSaved: () => void; onPending: (pending: boolean) => void };
 }
 
 export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, initial, embedded }: ProgramFormProps) {
@@ -62,7 +66,9 @@ export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, ini
 
   const submit = () =>
     startTransition(async () => {
+      embedded?.onPending(true);
       const result = await saveProgram(slug, { ...values, minSpendRupees: Number(values.minSpendRupees.replace(/,/g, "")) });
+      embedded?.onPending(false);
       if (!result.ok) {
         setErrors(result.fieldErrors ?? {});
         if (!result.fieldErrors) toast.error(result.error);
@@ -91,7 +97,7 @@ export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, ini
     <StampCard
       restaurantName={restaurantName}
       brandColor="#0B8A5E"
-      rewardTitle={values.rewardTitle}
+      rewardTitle={values.rewardTitle.trim() || "Your reward"}
       visitsRequired={values.visitsRequired}
       stamps={Math.min(2, values.visitsRequired - 1)}
       minSpendLabel={minSpend > 0 ? `Stamps on bills of ${formatMoney(minSpend * 100)} or more` : "Every visit earns a stamp"}
@@ -110,7 +116,7 @@ export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, ini
         </ol>
       )}
 
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className={cn("grid gap-8", embedded ? "xl:grid-cols-[minmax(0,1fr)_300px]" : "lg:grid-cols-[minmax(0,1fr)_380px]")}>
         <div>
           {!embedded && (
             <>
@@ -121,8 +127,9 @@ export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, ini
             </>
           )}
 
-          <Card className={cn("p-5 sm:p-6", !embedded && "mt-6")}>
+          <Card className={cn(embedded ? "border-0 bg-transparent p-0 shadow-none" : "mt-6 p-5 sm:p-6")}>
             <form
+              id={embedded?.formId}
               noValidate
               className="grid gap-6"
               onSubmit={(e) => {
@@ -130,12 +137,15 @@ export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, ini
                 submit();
               }}
             >
-              <Field label="Reward" htmlFor="rewardTitle" error={errors.rewardTitle} hint="Something on your menu guests already love.">
+              <Field label="Reward" htmlFor="rewardTitle" error={errors.rewardTitle} hint="Type anything on your menu guests already love, or tap a suggestion.">
                 <Input
                   {...fieldAria("rewardTitle", errors.rewardTitle, true)}
                   value={values.rewardTitle}
                   onChange={(e) => set("rewardTitle", e.target.value)}
-                  placeholder="e.g. Free brownie"
+                  onBlur={() => {
+                    if (values.rewardTitle.trim().length < 2) setErrors((er) => ({ ...er, rewardTitle: "Name the reward, e.g. Free brownie" }));
+                  }}
+                  placeholder="e.g. Free karak chai with any meal"
                   maxLength={60}
                 />
               </Field>
@@ -204,12 +214,8 @@ export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, ini
                 {minSpend > 0 ? ` (bills over ${formatMoney(minSpend * 100)})` : ""} and get a {values.rewardTitle.toLowerCase() || "reward"}.&rdquo;</span>
               </Notice>
 
-              <div className="flex justify-end">
-                {embedded ? (
-                  <Button type="submit" size="lg" loading={pending}>
-                    {embedded.submitLabel} <ArrowRight className="size-4" />
-                  </Button>
-                ) : isFirstSetup ? (
+              <div className={cn("flex justify-end", embedded && "hidden")}>
+                {embedded ? null : isFirstSetup ? (
                   <Button type="submit" size="lg" loading={pending}>
                     Launch my loyalty card <ArrowRight className="size-4" />
                   </Button>
@@ -221,7 +227,7 @@ export function ProgramForm({ slug, restaurantName, isLive, guestUrl, qrSvg, ini
           </Card>
         </div>
 
-        <div className="lg:sticky lg:top-10 lg:self-start">
+        <div className={cn(!embedded && "lg:sticky lg:top-10 lg:self-start")}>
           <p className="mb-3 text-xs font-medium uppercase tracking-wider text-subtle">Live preview</p>
           {preview}
           <p className="mt-3 text-center text-xs text-subtle">This is what guests see after scanning your QR.</p>

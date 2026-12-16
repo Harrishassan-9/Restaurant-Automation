@@ -7,8 +7,8 @@ export const isSetupStep = (v: unknown): v is SetupStep => SETUP_STEPS.includes(
 
 export const SETUP_COPY: Record<SetupStep, { title: string; short: string; minutes: number }> = {
   card: { title: "Design your loyalty card", short: "Reward and rules", minutes: 1 },
-  details: { title: "Add your address", short: "So guests find you", minutes: 1 },
-  qr: { title: "Get your QR poster", short: "Print for every table", minutes: 1 },
+  details: { title: "Add your logo and address", short: "So guests know and find you", minutes: 1 },
+  qr: { title: "Set up your tables", short: "A QR for every table", minutes: 2 },
   team: { title: "Invite your cashiers", short: "Their own sign-in", minutes: 1 },
   menu: { title: "Add your menu", short: "Dishes, prices, photos", minutes: 3 },
   "first-stamp": { title: "Stamp your first visit", short: "Try it on yourself", minutes: 1 },

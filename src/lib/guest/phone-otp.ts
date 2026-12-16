@@ -6,8 +6,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 const log = createLogger("guest.phone-otp");
 
-// PRD NFR-09: 6 digits, valid 5 minutes, 3 requests per number per 10 minutes, 5 wrong attempts.
-const CODE_LENGTH = 6;
+// 4 digits so it's quick to type at the table (owner's call; the PRD said 6). Guessing stays impractical:
+// 5 wrong attempts per code and 3 codes per number per 10 minutes is 15 tries in 10,000. Valid 5 minutes.
+const CODE_LENGTH = 4;
 const TTL_MINUTES = 5;
 const MAX_SENDS = 3;
 const SEND_WINDOW_MINUTES = 10;

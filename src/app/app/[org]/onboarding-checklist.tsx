@@ -2,7 +2,7 @@
 
 import { ArrowRight, Check, ChevronDown, Gift, MapPin, QrCode, Rocket, Stamp, Store, UserPlus, UtensilsCrossed, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useState, useSyncExternalStore } from "react";
+import { useState } from "react";
 import { LogoMark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/misc";
@@ -33,10 +33,10 @@ const COPY: Record<StepId, { title: string; body: string; cta?: string; path?: s
     icon: Rocket,
   },
   qr: {
-    title: "Put your QR on the tables",
-    body: "Print the poster for every table and the counter. Done when your first guest joins.",
-    cta: "Open poster",
-    path: "/qr",
+    title: "Set up your tables",
+    body: "Add your tables and print a QR for each one, so every visit and order shows its table.",
+    cta: "Open tables",
+    path: "/tables",
     icon: QrCode,
   },
   "first-stamp": {
@@ -66,15 +66,10 @@ const RADIUS = 26;
 const CIRC = 2 * Math.PI * RADIUS;
 
 export function OnboardingChecklist({ slug, restaurantName, steps }: { slug: string; restaurantName: string; steps: OnboardingStep[] }) {
-  const storageKey = `onboarding-collapsed:${slug}`;
   const done = steps.filter((s) => s.done).length;
   const total = steps.length;
   const firstOpen = steps.find((s) => !s.done)?.id ?? null;
   const [open, setOpen] = useState<StepId | null>(firstOpen);
-  // Per-browser preference; the server render assumes expanded.
-  const collapsed = useSyncExternalStore(subscribeStorage, () => readFlag(storageKey), () => false);
-
-  const toggleCollapsed = () => writeFlag(storageKey, !collapsed);
 
   if (done === total) return null;
   const progress = done / total;
@@ -114,14 +109,10 @@ export function OnboardingChecklist({ slug, restaurantName, steps }: { slug: str
               <div className="h-full rounded-full bg-brand transition-[width] duration-700" style={{ width: `${progress * 100}%` }} />
             </div>
           </div>
-          <Button variant="ghost" size="sm" onClick={toggleCollapsed} className="shrink-0 md:mt-auto md:-ml-2" aria-expanded={!collapsed}>
-            {collapsed ? "Show steps" : "Hide for now"}
-          </Button>
         </div>
 
         {/* Right: the stepper */}
-        {!collapsed && (
-          <ol className="relative p-3 sm:p-4">
+        <ol className="relative p-3 sm:p-4">
             {steps.map((step, i) => {
               const c = COPY[step.id];
               const Icon = c.icon;
@@ -175,34 +166,7 @@ export function OnboardingChecklist({ slug, restaurantName, steps }: { slug: str
               );
             })}
           </ol>
-        )}
       </div>
     </Card>
   );
-}
-
-const STORAGE_EVENT = "regulars:storage";
-
-function subscribeStorage(callback: () => void) {
-  window.addEventListener("storage", callback);
-  window.addEventListener(STORAGE_EVENT, callback);
-  return () => {
-    window.removeEventListener("storage", callback);
-    window.removeEventListener(STORAGE_EVENT, callback);
-  };
-}
-
-function readFlag(key: string): boolean {
-  try {
-    return localStorage.getItem(key) === "1";
-  } catch {
-    return false; // Private mode: the checklist simply starts expanded.
-  }
-}
-
-function writeFlag(key: string, value: boolean) {
-  try {
-    localStorage.setItem(key, value ? "1" : "0");
-  } catch {}
-  window.dispatchEvent(new Event(STORAGE_EVENT));
 }

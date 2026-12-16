@@ -1,6 +1,5 @@
 "use client";
 
-import { Sparkles } from "lucide-react";
 import { useTransition } from "react";
 import { startCheckout } from "@/app/app/[org]/billing/actions";
 import { Button } from "@/components/ui/button";
@@ -21,7 +20,7 @@ export function GoLiveButton({ slug, label }: { slug: string; label: string }) {
         })
       }
     >
-      <Sparkles className="size-4" /> {label}
+      {label}
     </Button>
   );
 }
